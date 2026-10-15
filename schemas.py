@@ -7,7 +7,7 @@ class Project:
     def __repr__(self):
         text = "Project("
         text = text + "id=" + str(self.id) + ", "
-        text = text + "goal=" + repr(self.goal) + ","
+        text = text + "goal=" + repr(self.goal) + ", "
         text = text + "deadline=" + repr(self.deadline)
         text = text + ")"
         return text
