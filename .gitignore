@@ -219,3 +219,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 .DS_Store
+
+# Pawgress local data and portable model runtime
+data/local/
+.runtime/
+qa/screenshots/
+*.sqlite3
+*.sqlite3-*

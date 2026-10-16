@@ -1,0 +1,52 @@
+{
+  "verified_at_utc": "2026-10-16T01:07:08.982424+00:00",
+  "runtime": {
+    "ollama_version": "0.40.5",
+    "architecture": "arm64",
+    "gpu": "Apple M4 Metal, 100% GPU reported by ollama ps",
+    "model_tag": "qwen3:4b",
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "model_bytes": 2497293931,
+    "quantization": "Q4_K_M",
+    "official_archive_sha256_verified": true,
+    "macos_code_signature_verified": true
+  },
+  "planning": {
+    "client": "Final app.PlanningClient -> team planner.generate_plan -> team planner.validate_plan",
+    "synthetic_test_goal": "Launch a personal portfolio website with three case studies and a contact page.",
+    "deadline": "2026-11-05",
+    "elapsed_seconds": 18.133,
+    "milestones": 3,
+    "tasks": 6,
+    "date_window_and_hierarchy_valid": true,
+    "goal_specific_titles_manually_checked": true,
+    "saved_and_read_back_through_team_db": true,
+    "options": {
+      "think": false,
+      "goal_specific_system_instruction": true,
+      "date_pattern_in_schema_copy": true
+    }
+  },
+  "chat": {
+    "client": "agent_demo.agent.ask_project_agent with original OllamaClient and Workspace.schedule_reader",
+    "elapsed_seconds": 52.08,
+    "mode": "live_ollama",
+    "model_requested_tool": "check_schedule",
+    "tool_ok": true,
+    "data_source": "team_database",
+    "expected_and_observed_status": "at_risk",
+    "snapshot_unchanged": true,
+    "answer": "You're at risk because \"Resolve the contact form blocker\" is blocked. Next, complete this task to unblock progress.",
+    "faithfulness_manually_checked": true
+  },
+  "checks_that_informed_final_configuration": [
+    "Default model thinking exceeded a 240-second HTTP read timeout; final planning client disables separate thinking output.",
+    "A structurally valid draft had generic Task 1 titles; final client requests concrete goal-specific deliverables.",
+    "An invalid time string in a due_date was rejected before DB save; final client strengthens date syntax in a copied schema."
+  ],
+  "limits": [
+    "One synthetic live planning scenario and one live chat scenario; this is not a broad model-quality benchmark.",
+    "AI plans still require user review before saving. Semantic dates are validated by the team code.",
+    "Model/runtime/database downloads and local test databases are ignored files; they are not included in the repository."
+  ]
+}
