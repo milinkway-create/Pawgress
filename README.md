@@ -4,8 +4,6 @@ Pawgress is a project management companion that turns a goal into a reviewed pla
 
 The application uses the team's real `planner.py`, `db.py`, `progress.py`, and read-only project agent. Plans, task changes, focus records, chat, preferences, and earned companion items persist in local SQLite.
 
-**Qi's contribution:** [`app.py`](app.py) implements the user-facing Streamlit journey; [`assets/`](assets/README.md) supplies the three pet states and product visuals. See the [Chinese handoff and run guide](docs/QI_DELIVERY.md) for these two deliverables and their acceptance checks.
-
 ## Run on your computer
 
 Use **Python 3.11 or newer**. While Qi's contribution is under review, clone its branch explicitly; the default `main` does not contain these new screens until the pull request is merged:
