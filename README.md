@@ -4,18 +4,22 @@ Pawgress is a project management companion that turns a goal into a reviewed pla
 
 The application uses the team's real `planner.py`, `db.py`, `progress.py`, and read-only project agent. Plans, task changes, focus records, chat, preferences, and earned companion items persist in local SQLite.
 
+**Qi's contribution:** [`app.py`](app.py) implements the user-facing Streamlit journey; [`assets/`](assets/README.md) supplies the three pet states and product visuals. See the [Chinese handoff and run guide](docs/QI_DELIVERY.md) for these two deliverables and their acceptance checks.
+
 ## Run on your computer
 
-Use **Python 3.11 or newer**. From the repository root:
+Use **Python 3.11 or newer**. While Qi's contribution is under review, clone its branch explicitly; the default `main` does not contain these new screens until the pull request is merged:
 
 ```bash
-git clone https://github.com/milinkway64/Pawgress.git
+git clone --branch qi/streamlit-app-assets --single-branch https://github.com/milinkway64/Pawgress.git
 cd Pawgress
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
+
+Already have the repository? Run `git fetch origin` and `git switch qi/streamlit-app-assets` before installing requirements. Once merged, the same application can be run from the updated `main` branch.
 
 On Windows, create the environment with `py -3.11 -m venv .venv`, then activate it with `.venv\Scripts\Activate.ps1` in PowerShell. The remaining `python -m ...` commands are the same.
 
