@@ -57,6 +57,20 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
   border-radius: 15px; box-shadow: 0 3px 14px #355d7c03;
   padding: 1.3rem 1.4rem;
 }
+.st-key-welcome_panel, .st-key-preview_tasks, .st-key-preview_timeline {
+  background: var(--pg-paper); border: 1px solid var(--pg-line);
+  border-radius: 15px; padding: 1.3rem 1.4rem;
+}
+.st-key-welcome_panel {background: linear-gradient(120deg,white,#f4f9ff);}
+.st-key-welcome_panel .pg-scene {min-height:210px; height:225px; aspect-ratio:auto;}
+.st-key-welcome_panel h3 {font-size:1.35rem!important; line-height:1.3;}
+.pg-preview-task {display:flex; align-items:center; justify-content:space-between;
+  gap:1rem; padding:.7rem 0; border-bottom:1px solid var(--pg-line);}
+.pg-preview-task:last-of-type {border-bottom:0;}
+.pg-preview-task-title {font-size:.9rem; color:var(--pg-ink); margin-bottom:.2rem;}
+.pg-preview-task .pg-chip {flex-shrink:0; white-space:nowrap;}
+.st-key-preview_timeline .pg-timeline {margin:.35rem 0 .35rem .3rem;}
+.st-key-preview_timeline .pg-timeline-item {padding-bottom:.3rem;}
 .st-key-project_summary {background: linear-gradient(110deg,white 68%,#f7fbff);}
 .st-key-focus_panel {background: linear-gradient(145deg,#f8fbfe,white);}
 .st-key-chat_panel {position: sticky; top: 1rem; padding: 1.1rem;}
@@ -110,7 +124,8 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
   .st-key-chat_panel {position:static;}
   .st-key-project_summary, .st-key-task_panel, .st-key-focus_panel,
   .st-key-timeline_panel, .st-key-pet_panel, .st-key-plan_review,
-  .st-key-goal_panel {padding:1rem;}
+  .st-key-goal_panel, .st-key-welcome_panel, .st-key-preview_tasks,
+  .st-key-preview_timeline {padding:1rem;}
 }
 @media(prefers-reduced-motion:reduce) {* {animation:none!important; transition:none!important;}}
 
@@ -142,3 +157,4 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 .st-key-chat_panel button p{font-size:.8rem!important}
 .st-key-chat_history{height:clamp(180px,calc(100vh - 590px),340px)!important}
 @media(max-width:680px){.st-key-chat_history{height:320px!important}}
+@media(max-width:680px){.st-key-welcome_panel [data-testid="stHorizontalBlock"]{flex-direction:column-reverse}}

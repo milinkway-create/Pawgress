@@ -121,6 +121,49 @@ def example_draft() -> dict:
             "source": "example", "token": uuid4().hex}
 
 
+def welcome_preview() -> None:
+    preview = example_draft()
+    milestones = preview["plan"]["milestones"]
+    with st.container(key="welcome_panel"):
+        st.html('<span class="pg-chip insufficient_data">Example preview</span>')
+        details, companion = st.columns([1, 1.2], vertical_alignment="center")
+        with details:
+            st.subheader("A little progress. A place to grow.")
+            st.write("Turn your next big idea into small steps, with a companion by your side.")
+            st.caption("Explore this sample workspace. Your own projects start when you review and save a plan.")
+            if st.button("Create your project", type="primary", icon=":material/add:", width="stretch"):
+                st.session_state.creating_project = True
+                st.rerun()
+            if st.button("Explore with an example", icon=":material/wand_stars:", width="stretch"):
+                st.session_state.draft = preview
+                st.rerun()
+        with companion:
+            room = st.segmented_control("Home preview", ["Inside", "Outside"], default="Inside", required=True, key="preview_room")
+            draw_pet("idle", room=room)
+            st.caption("Meet your companion. Tasks earn treats; milestones help build your home.")
+    with st.container(key="preview_tasks"):
+        eyebrow("YOUR NEXT SMALL STEPS")
+        st.subheader("Your tasks")
+        st.caption(f"{preview['title']} · 6 sample tasks · not saved")
+        for milestone in milestones:
+            for task in milestone["tasks"]:
+                st.html(f'''<div class="pg-preview-task">
+                  <div><div class="pg-preview-task-title">{escape(task['title'])}</div>
+                  <div class="pg-task-meta">{escape(milestone['title'])} · {pretty_day(task['due_date'])}</div></div>
+                  <span class="pg-chip insufficient_data">To do</span>
+                </div>''')
+        st.caption("Review and save the example to try task updates, focus sessions and companion rewards. No model is needed for the example.")
+    with st.container(key="preview_timeline"):
+        eyebrow("THE PATH AHEAD")
+        st.subheader("Timeline preview")
+        st.caption("Three sample milestones. You can edit their steps and dates before saving.")
+        for milestone in milestones:
+            st.html(f'''<div class="pg-timeline"><div class="pg-timeline-item">
+              <div class="pg-timeline-title">{escape(milestone['title'])}</div>
+              <div class="pg-task-meta">{pretty_day(milestone['due_date'])} · {len(milestone['tasks'])} tasks</div>
+            </div></div>''')
+
+
 class PlanningClient(PlannerClient):
     """Structured planning does not need the separate long thinking response."""
 
@@ -512,6 +555,8 @@ def chat_panel(project_id: int | None) -> None:
 def sidebar(projects: list[dict]) -> int | None:
     if "pending_project" in st.session_state:
         st.session_state.project_picker = st.session_state.pop("pending_project")
+        if st.session_state.project_picker is not None:
+            st.session_state.pop("creating_project", None)
     if "pending_nav" in st.session_state:
         st.session_state.navigation = st.session_state.pop("pending_nav")
     lookup = {p["id"]: p for p in projects}
@@ -525,8 +570,10 @@ def sidebar(projects: list[dict]) -> int | None:
         st.radio("Your space", ["Overview", "Timeline", "My companion", "Settings"], key="navigation", label_visibility="collapsed")
         st.divider()
         eyebrow("YOUR PROJECTS")
-        selected = st.selectbox("Project", options, format_func=lambda value: "New project" if value is None else lookup[value]["display_name"], key="project_picker", placeholder="New project", disabled="draft" in st.session_state, label_visibility="collapsed")
+        empty_label = "Example preview" if not projects and not st.session_state.get("creating_project") else "New project"
+        selected = st.selectbox("Project", options, format_func=lambda value: empty_label if value is None else lookup[value]["display_name"], key="project_picker", placeholder=empty_label, disabled="draft" in st.session_state, label_visibility="collapsed")
         if st.button("New project", width="stretch", icon=":material/add:", disabled="draft" in st.session_state):
+            st.session_state.creating_project = True
             st.session_state.pending_project = None
             st.session_state.pending_nav = "Overview"
             st.rerun()
@@ -544,11 +591,12 @@ def sidebar(projects: list[dict]) -> int | None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Pawgress · Your project agent", page_icon=str(ROOT / "assets" / "logo.png"), layout="wide", initial_sidebar_state="expanded")
+    st.set_page_config(page_title="Pawgress · Your project agent", page_icon=str(ROOT / "assets" / "logo.png"), layout="wide", initial_sidebar_state="auto")
     st.html(f'<style>{(ROOT / "assets" / "theme.css").read_text()}</style>')
     try:
         ws = workspace()
-        selected = sidebar(ws.list_projects())
+        projects = ws.list_projects()
+        selected = sidebar(projects)
         navigation = st.session_state.navigation
         title = {"Overview": "Your next step, made clear.", "Timeline": "A clear path, with room to grow.",
                  "My companion": "A little place to call home.", "Settings": "Your workspace, your pace."}[navigation]
@@ -564,7 +612,13 @@ def main() -> None:
             elif navigation == "Settings":
                 settings_page()
             elif selected is None:
-                goal_form()
+                if projects or st.session_state.get("creating_project"):
+                    if not projects and st.button("Back to preview", icon=":material/arrow_back:"):
+                        st.session_state.pop("creating_project", None)
+                        st.rerun()
+                    goal_form()
+                else:
+                    welcome_preview()
             else:
                 snapshot = ws.snapshot(selected)
                 assessment = ws.assessment(selected, as_of=local_today())

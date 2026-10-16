@@ -149,6 +149,7 @@ def test_model_outage_preserves_goal_and_does_not_invent_a_plan(workspace, monke
 
     monkeypatch.setattr(planner, "generate_plan", unavailable_model)
     app = run_app()
+    button(app, "New project").click().run()
     app.text_input(key="goal_title").set_value("Launch the portfolio")
     app.text_area(key="goal_text").set_value("Publish a portfolio with three case studies.")
     deadline = date.today() + timedelta(days=30)
@@ -178,6 +179,7 @@ def test_generated_plan_is_reviewed_before_save(workspace, monkeypatch):
 
     monkeypatch.setattr(planner, "generate_plan", deterministic_test_model)
     app = run_app()
+    button(app, "New project").click().run()
     app.text_input(key="goal_title").set_value("Independent product launch")
     app.text_area(key="goal_text").set_value("Launch my independent product.")
     button(app, "Generate plan").click().run()
