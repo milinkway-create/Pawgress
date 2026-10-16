@@ -1,0 +1,10 @@
+{
+  "goal": "Complete a class documentary",
+  "deadline": "2026-11-30",
+  "plan": {
+    "milestones": [
+      {"title": "Finish research", "due_date": "2026-11-10", "tasks": [{"title": "Interview two students", "due_date": "2026-11-05"}]},
+      {"title": "Submit final video", "due_date": "2026-11-30", "tasks": [{"title": "Edit final cut", "due_date": "2026-11-25"}]}
+    ]
+  }
+}
