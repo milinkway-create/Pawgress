@@ -1,6 +1,6 @@
-# Qi 交付：app.py 与 assets/
+# Pawgress 本地运行与验收
 
-本分支：`qi/streamlit-app-assets`。这是基于团队主分支 `1123821` 完成的真实 Streamlit 应用，产品采用任务优先的白色／雾蓝界面。
+本文说明 Streamlit 界面与宠物素材的本地安装、运行和验收。应用采用任务优先的白色／雾蓝界面。
 
 ## 第一部分：app.py — 用户实际使用的界面
 
@@ -32,10 +32,10 @@
 
 ## 组员怎样获取并运行
 
-需要 Python 3.11 或更新版本。在本 PR 合并前，请明确获取这个分支：
+需要 Python 3.11 或更新版本。新电脑直接获取团队主分支：
 
 ```bash
-git clone --branch qi/streamlit-app-assets --single-branch https://github.com/milinkway64/Pawgress.git
+git clone --branch main https://github.com/milinkway64/Pawgress.git
 cd Pawgress
 python3 -m venv .venv
 source .venv/bin/activate
@@ -49,10 +49,13 @@ Windows 可用 `py -3.11 -m venv .venv` 创建环境，再在 PowerShell 执行 
 
 ```bash
 git fetch origin
-git switch qi/streamlit-app-assets
+git switch main
+git pull --ff-only origin main
 ```
 
 浏览器打开 Streamlit 打印的本地地址，通常为 `http://localhost:8501`。
+
+macOS/Linux 安装依赖后，也可用 `sh scripts/start.sh` 启动界面。启动脚本不会自动安装依赖或下载模型。
 
 ### 先验收界面和数据库，不安装模型也能检查
 
@@ -72,14 +75,22 @@ git switch qi/streamlit-app-assets
 ollama pull qwen3:4b
 ```
 
+如果 Ollama 尚未运行，在另一个终端执行 `ollama serve` 并保持运行。macOS/Linux 也可用 `sh scripts/start_model.sh` 启动已安装的 Ollama；该脚本不会自动下载 Ollama 或模型。
+
 在应用 **Settings → Check model connection** 检查连接。随后输入自己的目标并 Generate plan → 审核 → Save plan，再通过 Chatbox 查询实际进度。
 
 Chatbox 目前只能读取，不会自动修改日期、完成任务或保存重排计划。真实模型可能需要几十秒到几分钟；离线示例不会冒充真实 AI。
 
 ## 测试、数据和协作边界
 
-本地已通过 21 项应用／数据库／规划测试及 14 项 Agent 测试，并完成真实模型和浏览器验收。证据与限制见 [verification.md](verification.md)。GitHub Actions 另外检查 Python 3.11、3.12，具体结果以本 PR 的 Checks 页面为准。
+本地已通过 21 项应用／数据库／规划测试及 14 项 Agent 测试，并完成真实模型和浏览器验收。证据与限制见 [verification.md](verification.md)。GitHub Actions 另外检查 Python 3.11、3.12，具体结果以对应提交的 Checks 页面为准。
 
-GitHub 共享源码；每台电脑默认使用自己的 `data/local/pawgress.sqlite3`。模型下载、个人数据库、聊天记录和密钥不提交。当前仓库为私有仓库，具有仓库访问权限的组员可以查看此分支与 PR。
+开发验收先安装 `python -m pip install -r requirements-dev.txt`，然后在仓库根目录运行 `python -m pytest tests -q`。Agent 测试在 `agent_demo` 目录中运行 `python -m unittest discover -s tests -v`。
 
-安装与部署完整说明见 [README.md](../README.md)，字段和职责见 [qi-integration.md](qi-integration.md)。
+GitHub 共享源码；每台电脑默认使用自己的 `data/local/pawgress.sqlite3`。模型下载、个人数据库、聊天记录和密钥不提交。当前仓库为私有仓库，具有仓库访问权限的组员可以查看主分支与 PR。
+
+应用 Settings 可调整模型和时区；环境变量 `PAWGRESS_DB_PATH`、`OLLAMA_HOST`、`PAWGRESS_MODEL`、`PAWGRESS_TIMEZONE` 分别覆盖数据库路径、模型地址、模型名称与时区。默认值为仓库下 `data/local/pawgress.sqlite3`、`http://127.0.0.1:11434`、`qwen3:4b`、`America/Los_Angeles`。
+
+在线部署需要应用服务器能够访问的模型服务及持久化数据存储。服务器的 `127.0.0.1` 指服务器自身。当前版本没有用户账号和跨电脑项目同步。
+
+字段、职责与部署边界见 [integration.md](integration.md)。

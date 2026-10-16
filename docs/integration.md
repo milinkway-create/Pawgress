@@ -1,8 +1,8 @@
-# Qi integration: application and companion assets
+# Application and companion asset integration
 
 ## Scope and baseline
 
-This integration starts from team main **`1123821`**. Qi's deliverables are the real Streamlit screens in `app.py`, static companion artwork and styling in `assets/`, and the small `ui_backend.py` adapter required to connect the UI to the team's actual modules. Startup/dependency files and tests make the same application reproducible after a teammate clones the repository.
+This integration starts from team main **`1123821`**. The application includes the Streamlit screens in `app.py`, static companion artwork and styling in `assets/`, and the small `ui_backend.py` adapter required to connect the UI to the team's actual modules. Startup/dependency files and tests make the same application reproducible after a teammate clones the repository.
 
 The existing `planner.py`, `db.py`, `progress.py`, `schemas.py`, and `agent_demo/` implementation are not replaced. No separate pretend database or scripted chat service stands in for them.
 

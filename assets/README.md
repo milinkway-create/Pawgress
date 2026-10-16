@@ -2,7 +2,7 @@
 
 These are static files shipped with the application. The app does not call an image-generation service, download pet artwork, or require a paid image API at runtime.
 
-The visuals were custom-generated using OpenAI's built-in image generation during the earlier Pawgress design exploration, guided by Qi's proposal cover: a long-eared black-and-white dog and a progressively built architectural home. They were carried into this integration; they are **not described as hand-drawn team artwork**. The palette follows the selected white/mist-blue product direction, with warm ivory, pale wood and small colored accents.
+The visuals were custom-generated using OpenAI's built-in image generation during the earlier Pawgress design exploration, guided by the project's proposal cover: a long-eared black-and-white dog and a progressively built architectural home. They were carried into this integration; they are **not described as hand-drawn team artwork**. The palette follows the selected white/mist-blue product direction, with warm ivory, pale wood and small colored accents.
 
 Prompts and provenance are included in [`asset-prompts.json`](asset-prompts.json). The manifest records portable asset filenames and original generation IDs; the running app uses only the checked-in files in this folder. The logo comes from the team's provided proposal, rather than a new generated pet image.
 

@@ -1,4 +1,4 @@
-# Qi integration verification
+# Application verification
 
 Verified on **October 15, 2026 (America/Los_Angeles)**, against team main `1123821`.
 The implementation uses the original team planner, database, progress and read-only agent modules.
@@ -10,7 +10,7 @@ The implementation uses the original team planner, database, progress and read-o
 - Application tests cover explicit plan approval, invalid-date rejection, database-backed timeline, task status changes, three pet states, real elapsed focus recording, restart recovery, duplicate-save/end protection, model outage, chat retry and project isolation. Injected model clients are deterministic test doubles, not live AI results.
 - Source modules `db.py`, `planner.py`, `progress.py`, `schemas.py` and `agent_demo/` are unchanged from the reviewed main branch.
 
-The GitHub Actions workflow is prepared for Python 3.11 and 3.12. It has not run on GitHub until this branch is pushed; local test success is not presented as a remote CI result.
+GitHub Actions passed on Python 3.11 and 3.12 for the delivered application: [PR #6 checks](https://github.com/milinkway64/Pawgress/actions/runs/38835135003). PR #6 was subsequently merged into `main` at `2fe81c7`. A clean clone at `0df96c7`, with an isolated Python 3.12 environment, also passed all 21 application tests and 14 Agent tests and reopened a saved plan from temporary SQLite.
 
 ## Real local model checks
 
@@ -20,7 +20,7 @@ Ollama 0.40.5, `qwen3:4b` Q4_K_M, Apple M4 Metal. Downloaded runtime and models 
 2. The original read-only agent requested `check_schedule` against an actual SQLite-backed project. Its tool result reported `team_database` and `at_risk`; the explanation correctly identified a blocked task. The full database snapshot was unchanged after the query. This check took **52.08 seconds**.
 3. A real browser entered a different portfolio-website goal, clicked Generate, reviewed the generated plan and saved it, then saw the database-backed workspace. Generation took **23.62 seconds**. The browser then received the real agent's progress answer and visible tool evidence in **61.03 seconds**.
 
-Structured machine-readable evidence: [live-model-verification.json](live-model-verification.json) and [browser-live-result.json](../qa/browser-live-result.json).
+Committed machine-readable evidence: [live-model-verification.json](live-model-verification.json). Additional browser results and screenshots remain local review artifacts under the ignored `qa/` directory.
 
 These are a few synthetic demonstration goals and queries, not a model accuracy or reliability benchmark. Users still review the AI plan before it is saved. The initial checks exposed a long-thinking timeout, generic task titles and an invalid time string in a date field. The final UI client disables planning thinking, requests concrete deliverables and constrains date syntax in a copy of the schema; the original team validator still rejects invalid dates before saving.
 
@@ -38,4 +38,4 @@ Visual screenshots are local review artifacts under `qa/screenshots/`, intention
 
 ## Remaining boundaries
 
-No live GitHub publication or hosted deployment has been performed by these checks. The app is a local workspace with SQLite, not an account-separated cloud service. The project agent only reads schedules; it does not execute date changes or replan writes. Long-term model memory is not implemented. Live AI latency and response quality vary with hardware and inputs.
+The source has been published to the team repository and merged through PR #6. No hosted deployment has been performed. The app is a local workspace with SQLite, not an account-separated cloud service. The project agent only reads schedules; it does not execute date changes or replan writes. Long-term model memory is not implemented. Live AI latency and response quality vary with hardware and inputs.
