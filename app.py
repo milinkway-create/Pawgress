@@ -1,0 +1,592 @@
+"""Pawgress's task-first Streamlit application, connected to the team modules."""
+
+from __future__ import annotations
+
+from base64 import b64encode
+from copy import deepcopy
+from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+from html import escape
+import json
+import os
+from pathlib import Path
+import sqlite3
+from urllib.error import URLError
+from urllib.request import urlopen
+from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import httpx
+from ollama import Client as PlannerClient, ResponseError
+import streamlit as st
+
+from agent_demo.agent import AgentError, OllamaClient as AgentClient, ask_project_agent
+from db import DEFAULT_DB_PATH
+from planner import PlanValidationError, generate_plan, validate_plan
+from ui_backend import Workspace
+
+
+ROOT = Path(__file__).resolve().parent
+STATUS_LABELS = {"not_started": "To do", "in_progress": "In progress", "blocked": "Blocked", "done": "Complete"}
+PROGRESS_LABELS = {"on_track": "On track", "at_risk": "At risk", "behind": "Behind", "insufficient_data": "No tasks yet"}
+
+
+def workspace() -> Workspace:
+    return Workspace(os.environ.get("PAWGRESS_DB_PATH", str(DEFAULT_DB_PATH)))
+
+
+def preferences() -> dict:
+    settings = workspace().settings()
+    settings["model"] = os.environ.get("PAWGRESS_MODEL") or settings["model"]
+    settings["ollama_host"] = os.environ.get("OLLAMA_HOST") or settings.get("ollama_host", "http://127.0.0.1:11434")
+    settings["timezone"] = os.environ.get("PAWGRESS_TIMEZONE") or settings["timezone"]
+    return settings
+
+
+def local_today() -> date:
+    return datetime.now(ZoneInfo(preferences()["timezone"])).date()
+
+
+def planning_start_day() -> date:
+    # Team DB validates against the server day; also respect the user's calendar.
+    return max(local_today(), date.today())
+
+
+def pretty_day(value: str) -> str:
+    return date.fromisoformat(value).strftime("%b %d").replace(" 0", " ")
+
+
+def duration(seconds: int | float) -> str:
+    minutes, seconds = divmod(max(0, int(seconds)), 60)
+    return f"{minutes:02d}:{seconds:02d}"
+
+
+def eyebrow(text: str) -> None:
+    st.html(f'<div class="pg-eyebrow">{escape(text)}</div>')
+
+
+@lru_cache(maxsize=32)
+def asset(name: str) -> str:
+    path = ROOT / "assets" / name
+    optimized = path.with_suffix(".webp")
+    path = optimized if optimized.exists() else path
+    mime = "image/webp" if path.suffix == ".webp" else "image/png"
+    return f"data:{mime};base64," + b64encode(path.read_bytes()).decode("ascii")
+
+
+def draw_pet(state: str, companion: dict | None = None, room: str = "Inside") -> None:
+    companion = companion or {"stage": 0, "bed": False, "ball": False, "treats": 0}
+    settings = preferences()
+    name = escape(settings["pet_name"], quote=True)
+    outside = room == "Outside"
+    stage = min(3, companion["stage"])
+    world = f"world-{stage}.png" if outside else "room.png"
+    extra = ""
+    if not outside:
+        for unlocked, file, css, alt in (
+            (companion["bed"], "item-bed.png", "pg-bed", "Unlocked cozy bed"),
+            (companion["ball"], "item-ball.png", "pg-ball", "Unlocked toy ball"),
+            (companion["treats"] > 0, "item-treat.png", "pg-treat", "Treat bowl"),
+        ):
+            if unlocked:
+                extra += f'<img class="{css}" src="{asset(file)}" alt="{alt}">'
+    state_alt = {"idle": "waiting for your next step", "focusing": "building alongside you", "session_finished": "celebrating a saved focus session"}[state]
+    moving = state == "focusing" and not settings["reduced_motion"]
+    st.html(f'''<div class="pg-scene {'outside' if outside else 'inside'}" data-pet-state="{state}">
+      <img class="pg-world" src="{asset(world)}" alt="{'Home construction stage '+str(stage) if outside else 'Your companion’s sunlit room'}">
+      {extra}<img class="pg-dog {'building' if moving else ''}" src="{asset(state+'.png')}" alt="{name}, {state_alt}">
+    </div>''')
+
+
+def notice(text: str) -> None:
+    st.session_state.notice = text
+
+
+def display_error(error: Exception) -> None:
+    st.error(str(error).strip("'"))
+
+
+def example_draft() -> dict:
+    today = local_today()
+    milestones = []
+    for title, days, tasks in (
+        ("Plan the essentials", 5, ["Define the audience and goals", "Plan the pages and content"]),
+        ("Create the website", 14, ["Design the key pages", "Build the website"]),
+        ("Launch with confidence", 21, ["Test the complete experience", "Publish and share the launch"]),
+    ):
+        due = (today + timedelta(days=days)).isoformat()
+        milestones.append({"title": title, "due_date": due, "tasks": [{"title": task, "due_date": due} for task in tasks]})
+    return {"title": "Website launch", "goal": "Launch a clear, polished website for my next big idea.",
+            "deadline": (today + timedelta(days=21)).isoformat(), "plan": {"milestones": milestones},
+            "source": "example", "token": uuid4().hex}
+
+
+class PlanningClient(PlannerClient):
+    """Structured planning does not need the separate long thinking response."""
+
+    def chat(self, **kwargs):
+        kwargs["think"] = False
+        schema = deepcopy(kwargs["format"])
+        milestone = schema["properties"]["milestones"]["items"]
+        milestone["properties"]["due_date"]["pattern"] = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        milestone["properties"]["tasks"]["items"]["properties"]["due_date"]["pattern"] = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        kwargs["format"] = schema
+        kwargs["messages"] = [{"role": "system", "content": (
+            "You are a practical project manager. Use concrete, goal-specific action titles. "
+            "Never output placeholder titles such as Task 1 or Milestone 1. "
+            "Each task must describe a meaningful deliverable for this exact goal. "
+            "Every due_date must be a calendar date like 2026-11-05, never a time of day. Return only the requested plan JSON; do not use code fences."
+        )}, *kwargs["messages"]]
+        return super().chat(**kwargs)
+
+
+def goal_form() -> None:
+    with st.container(key="goal_panel"):
+        eyebrow("A NEW CHAPTER")
+        st.subheader("What are you working toward?")
+        st.caption("Start with a goal. Review the plan together before saving anything.")
+        with st.form("goal_form"):
+            title = st.text_input("Project name", placeholder="e.g. Website launch", max_chars=100, key="goal_title")
+            goal = st.text_area("Your goal", placeholder="What would you like to achieve? Describe the result you want.", height=125, max_chars=3000, key="goal_text")
+            deadline = st.date_input("Target date", value=local_today() + timedelta(days=21), min_value=planning_start_day() + timedelta(days=1), key="goal_deadline")
+            submitted = st.form_submit_button("Generate plan", type="primary", icon=":material/auto_awesome:")
+        st.caption("Uses your local Ollama model. Your draft is saved only after approval.")
+        if submitted:
+            if not goal.strip():
+                st.error("Add a goal so Pawgress knows what you want to achieve.")
+            else:
+                settings = preferences()
+                try:
+                    context = (f"{goal.strip()}\n\nPlanning context: Today is {local_today().isoformat()}. "
+                               f"The earliest allowed target date is {planning_start_day().isoformat()}. Do not schedule anything before this date. Prefer 3 milestones with 2 or 3 concrete tasks each. "
+                               "Use clear task titles in the same language as the goal.")
+                    with st.spinner("Turning your goal into a practical plan…", show_time=True):
+                        plan = generate_plan(context, deadline.isoformat(), model=settings["model"],
+                                             client=PlanningClient(host=settings["ollama_host"], timeout=180))
+                    st.session_state.draft = {"title": title.strip() or goal.strip()[:70], "goal": goal.strip(),
+                                              "deadline": deadline.isoformat(), "plan": plan, "source": "ai", "token": uuid4().hex}
+                    st.rerun()
+                except (ConnectionError, OSError, httpx.HTTPError):
+                    st.error("Pawgress couldn’t reach the local model. Start Ollama and check the connection in Settings. Your goal is still here.")
+                except (PlanValidationError, ResponseError, RuntimeError) as error:
+                    display_error(error)
+        st.divider()
+        if st.button("Explore with an example", icon=":material/wand_stars:", help="A clearly labelled example plan. No model call or database write until you save."):
+            st.session_state.draft = example_draft()
+            st.rerun()
+
+
+def review_plan() -> None:
+    draft = st.session_state.draft
+    token = draft["token"]
+    with st.container(key="plan_review"):
+        eyebrow("YOUR PLAN, READY TO REFINE")
+        st.subheader("A clear path to your goal")
+        if draft["source"] == "example":
+            st.info("Example plan · provided for exploration, not generated by AI.")
+        else:
+            st.caption("Generated by your local model. Check the steps and dates before saving.")
+        st.write(draft["goal"])
+        with st.form(f"review_{token}"):
+            title = st.text_input("Project name", value=draft["title"], max_chars=100)
+            deadline = st.date_input("Project deadline", value=date.fromisoformat(draft["deadline"]), min_value=local_today())
+            milestones = []
+            for index, milestone in enumerate(draft["plan"]["milestones"]):
+                with st.expander(f"{index+1:02d} · {milestone['title']}", expanded=True):
+                    m_title = st.text_input(f"Milestone {index+1} title", milestone["title"], key=f"m_title_{token}_{index}", max_chars=150)
+                    due = st.date_input(f"Milestone {index+1} target", value=date.fromisoformat(milestone["due_date"]), key=f"m_due_{token}_{index}")
+                    tasks = st.data_editor(
+                        [{"title": t["title"], "due_date": date.fromisoformat(t["due_date"])} for t in milestone["tasks"]],
+                        key=f"review_tasks_{token}_{index}", hide_index=True, num_rows="dynamic", width="stretch",
+                        column_config={"title": st.column_config.TextColumn("Task", required=True, max_chars=200),
+                                       "due_date": st.column_config.DateColumn("Target date", required=True, format="MMM D, YYYY")},
+                    )
+                    clean_tasks = []
+                    for task in tasks:
+                        task_date = task.get("due_date")
+                        if isinstance(task_date, datetime):
+                            task_date = task_date.date()
+                        clean_tasks.append({"title": task.get("title"), "due_date": task_date.isoformat() if isinstance(task_date, date) else task_date})
+                    milestones.append({"title": m_title, "due_date": due.isoformat(), "tasks": clean_tasks})
+            st.caption(f"Use dates on or after {pretty_day(planning_start_day().isoformat())}. Tasks must fit their milestone and project deadline. New tasks start as To do.")
+            approved = st.checkbox("I’ve reviewed the tasks, milestones and dates.")
+            saved = st.form_submit_button("Save plan", type="primary", icon=":material/check:")
+        if saved:
+            if not approved:
+                st.warning("Review the plan and check the confirmation before saving.")
+            elif not title.strip():
+                st.warning("Give your project a name.")
+            else:
+                try:
+                    clean = validate_plan({"milestones": milestones}, deadline.isoformat())
+                    earliest = planning_start_day().isoformat()
+                    dates = [deadline.isoformat(), *[m["due_date"] for m in clean["milestones"]],
+                             *[t["due_date"] for m in clean["milestones"] for t in m["tasks"]]]
+                    if any(value < earliest for value in dates):
+                        raise PlanValidationError(f"Use target dates on or after {earliest}.")
+                    project_id = workspace().save_plan(draft["goal"], deadline, clean, title=title,
+                                                       draft_token=token, source=draft["source"])
+                    workspace().snapshot(project_id)
+                    st.session_state.pending_project = project_id
+                    st.session_state.pending_nav = "Overview"
+                    st.session_state.pop("draft", None)
+                    notice("Your plan is saved. Let’s take the first small step.")
+                    st.rerun()
+                except (ValueError, KeyError, sqlite3.Error) as error:
+                    display_error(error)
+        if st.button("Discard draft", icon=":material/close:"):
+            st.session_state.pop("draft", None)
+            st.rerun()
+
+
+def project_summary(snapshot: dict, assessment: dict) -> None:
+    project = snapshot["project"]
+    with st.container(key="project_summary"):
+        details, companion = st.columns([2.2, 1], vertical_alignment="center")
+        with details:
+            eyebrow("CURRENT PROJECT")
+            st.subheader(project["display_name"])
+            if project["display_name"] != project["goal"]:
+                st.caption(project["goal"])
+            st.html(f'<span class="pg-chip {assessment["status"]}">{PROGRESS_LABELS[assessment["status"]]}</span>')
+            st.caption(f"Due {pretty_day(project['deadline'])} · {len(snapshot['milestones'])} milestones")
+            st.progress(assessment["percent_complete"] / 100, text=f"{assessment['completed_tasks']} of {assessment['total_tasks']} tasks complete")
+            if project["plan_source"] == "example":
+                st.caption("Example project · your changes and focus sessions are saved normally.")
+        with companion:
+            active = workspace().active_focus()
+            state = "focusing" if active and active["project_id"] == project["id"] else "idle"
+            draw_pet(state, workspace().companion(project["id"]), preferences().get("room", "Inside"))
+
+
+def task_panel(snapshot: dict, all_tasks: bool = False) -> None:
+    project_id = snapshot["project"]["id"]
+    with st.container(key="task_panel"):
+        eyebrow("ONE THING AT A TIME")
+        st.subheader("Your tasks")
+        choice = st.segmented_control("Task filter", ["Open", "All", "Complete"], default="All" if all_tasks else "Open", key=f"task_filter_{project_id}", label_visibility="collapsed", required=True)
+        tasks = [t for t in snapshot["tasks"] if choice == "All" or (t["status"] == "done") == (choice == "Complete")]
+        milestone_names = {m["id"]: m["title"] for m in snapshot["milestones"]}
+        if not tasks:
+            st.caption("All clear. Enjoy your progress, or switch to All to review completed work.")
+        for task in tasks:
+            title, status, action = st.columns([2.1, 1.1, .65], vertical_alignment="center", gap="small")
+            with title:
+                st.write(task["title"])
+                st.caption(f"{milestone_names.get(task['milestone_id'], 'Milestone')} · {pretty_day(task['due_date'])}")
+            with status:
+                status_key = f"task_status_{project_id}_{task['id']}"
+                loaded_key = f"task_loaded_{project_id}_{task['id']}"
+                if st.session_state.get(loaded_key) != task["status"]:
+                    st.session_state[status_key] = task["status"]
+                    st.session_state[loaded_key] = task["status"]
+                selected = st.selectbox(f"Status for {task['title']}", list(STATUS_LABELS), index=list(STATUS_LABELS).index(task["status"]),
+                                        format_func=STATUS_LABELS.get, label_visibility="collapsed", key=status_key)
+            with action:
+                if st.button("Update", key=f"update_{task['id']}", help=f"Save the status for {task['title']}", width="stretch"):
+                    try:
+                        workspace().update_task(project_id, task["id"], selected)
+                        notice("Task updated. Your progress and companion’s rewards are up to date.")
+                        st.rerun()
+                    except (ValueError, KeyError, sqlite3.Error) as error:
+                        display_error(error)
+            st.divider()
+
+
+@st.fragment(run_every=1)
+def focus_panel(project_id: int) -> None:
+    ws = workspace()
+    snapshot = ws.snapshot(project_id)
+    active = ws.active_focus()
+    prefs = preferences()
+    by_id = {t["id"]: t for t in snapshot["tasks"]}
+    with st.container(key="focus_panel"):
+        eyebrow("A LITTLE FOCUS GOES A LONG WAY")
+        st.subheader("Time to focus")
+        controls, pet = st.columns([1, 1.1], vertical_alignment="center")
+        state = "idle"
+        with controls:
+            if active:
+                if active["project_id"] != project_id:
+                    st.info("A focus session is running in another project. Return to that project to end it.")
+                else:
+                    state = "focusing"
+                    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(active["started_at"])).total_seconds()
+                    remaining = max(0, prefs["focus_minutes"] * 60 - int(elapsed))
+                    st.html(f'<div class="pg-focus-clock">{duration(remaining)}</div>')
+                    st.write(by_id[active["task_id"]]["title"])
+                    st.caption(f"{duration(elapsed)} elapsed · {prefs['pet_name']} is building with you.")
+                    if st.button("End focus session", type="primary", key=f"end_focus_{active['token']}", disabled=elapsed < 1):
+                        try:
+                            session = ws.finish_focus(active["token"])
+                            st.session_state.finished_session_id = session["id"]
+                            notice(f"Saved {duration(session['duration_seconds'])} of focus. Confirm task completion separately.")
+                            st.rerun()
+                        except (ValueError, KeyError, sqlite3.Error) as error:
+                            display_error(error)
+            else:
+                finished_id = st.session_state.get("finished_session_id")
+                finished = next((s for s in snapshot["focus_sessions"] if s["id"] == finished_id), None)
+                if finished:
+                    state = "session_finished"
+                    st.success(f"Nice work. {duration(finished['duration_seconds'])} of focus saved.")
+                    st.caption("Your task stays open until you confirm it’s complete.")
+                    if st.button("Back to idle", key=f"idle_{project_id}"):
+                        st.session_state.pop("finished_session_id", None)
+                        st.rerun()
+                open_tasks = [t for t in snapshot["tasks"] if t["status"] != "done"]
+                if open_tasks:
+                    st.html(f'<div class="pg-focus-clock">{prefs["focus_minutes"]}:00</div>')
+                    selected = st.selectbox("Task to focus on", [t["id"] for t in open_tasks], format_func=lambda value: by_id[value]["title"], key=f"focus_task_{project_id}")
+                    if st.button("Start focus session", type="primary", key=f"start_focus_{project_id}", icon=":material/play_arrow:"):
+                        try:
+                            ws.start_focus(project_id, selected)
+                            st.session_state.pop("finished_session_id", None)
+                            st.rerun()
+                        except (ValueError, KeyError, sqlite3.Error) as error:
+                            display_error(error)
+                else:
+                    st.success("Every task is complete. Take a moment to enjoy what you’ve built.")
+            st.caption("Ending a session saves time. Completing a task is a separate action.")
+        with pet:
+            draw_pet(state, ws.companion(project_id), prefs.get("room", "Inside"))
+            st.caption({"idle": f"{prefs['pet_name']} is ready when you are.", "focusing": "A little company while you focus.", "session_finished": "One focused session. One step closer."}[state])
+
+
+def saved_timeline(snapshot: dict, assessment: dict) -> None:
+    with st.container(key="timeline_panel"):
+        eyebrow("THE PATH AHEAD")
+        st.subheader("Saved timeline")
+        st.caption(assessment["reason"])
+        for milestone in snapshot["milestones"]:
+            tasks = [t for t in snapshot["tasks"] if t["milestone_id"] == milestone["id"]]
+            completed = sum(t["status"] == "done" for t in tasks)
+            st.markdown(f"**{escape(milestone['title'])}**")
+            st.caption(f"{pretty_day(milestone['due_date'])} · {completed}/{len(tasks)} tasks complete")
+            st.progress(completed / len(tasks) if tasks else 0)
+            with st.expander(f"View steps · {milestone['title']}"):
+                for task in tasks:
+                    st.write(f"{STATUS_LABELS[task['status']]} · {task['title']}")
+                    st.caption(pretty_day(task["due_date"]))
+
+
+def focus_history(snapshot: dict) -> None:
+    with st.expander(f"Saved focus sessions · {len(snapshot['focus_sessions'])}"):
+        tasks = {t["id"]: t["title"] for t in snapshot["tasks"]}
+        if not snapshot["focus_sessions"]:
+            st.caption("Your next focused moment can start with one small task.")
+        else:
+            st.dataframe([{"Task": tasks.get(s["task_id"], "Task"), "Focus time": duration(s["duration_seconds"]),
+                           "Ended": datetime.fromisoformat(s["ended_at"]).astimezone(ZoneInfo(preferences()["timezone"])).strftime("%b %d, %H:%M")}
+                          for s in reversed(snapshot["focus_sessions"])], hide_index=True, width="stretch")
+
+
+def companion_page(project_id: int) -> None:
+    ws = workspace()
+    reward = ws.companion(project_id)
+    prefs = preferences()
+    with st.container(key="pet_panel"):
+        eyebrow("A LITTLE PLACE TO CALL HOME")
+        st.subheader(f"Meet {prefs['pet_name']}")
+        room = st.segmented_control("Your companion’s home", ["Inside", "Outside"], default=prefs.get("room", "Inside"), required=True, key=f"room_{project_id}")
+        if room != prefs.get("room", "Inside"):
+            ws.save_settings({"room": room})
+        active = ws.active_focus()
+        state = "focusing" if active and active["project_id"] == project_id else "idle"
+        if st.session_state.get("pet_play_until", 0) > datetime.now().timestamp():
+            state = "session_finished" if state == "idle" else state
+        draw_pet(state, reward, room)
+        st.caption(f"{len(reward['earned_tasks'])} small steps celebrated · {len(reward['earned_milestones'])} milestones built together")
+        treats, ball, bed = st.columns(3)
+        with treats:
+            if st.button(f"Give a treat · {reward['treats']}", disabled=not reward["treats"], width="stretch"):
+                try:
+                    ws.feed_pet(project_id)
+                    st.session_state.pet_play_until = datetime.now().timestamp() + 15
+                    notice(f"A little snack. A very happy {prefs['pet_name']}.")
+                    st.rerun()
+                except (ValueError, sqlite3.Error) as error:
+                    display_error(error)
+        with ball:
+            if st.button("Play ball" if reward["ball"] else "Ball · locked", disabled=not reward["ball"], width="stretch"):
+                st.session_state.pet_play_until = datetime.now().timestamp() + 15
+                notice(f"{prefs['pet_name']} is ready for one more throw!")
+                st.rerun()
+        with bed:
+            st.button("Cozy bed · unlocked" if reward["bed"] else "Bed · locked", disabled=True, width="stretch")
+        st.caption("First-time task completion earns a treat; two different tasks unlock a ball. Milestones add a bed and new parts of your home. Earned items stay with you.")
+
+
+def settings_page() -> None:
+    prefs = preferences()
+    with st.container(key="goal_panel"):
+        eyebrow("YOUR WORKSPACE, YOUR PACE")
+        st.subheader("A companion that feels like yours")
+        with st.form("preferences"):
+            name = st.text_input("Companion name", prefs["pet_name"], max_chars=24)
+            tone = st.selectbox("Response style", ["supportive", "direct"], index=["supportive", "direct"].index(prefs["companion_tone"]), format_func=lambda x: {"supportive": "Warm & encouraging", "direct": "Clear & direct"}[x])
+            minutes = st.number_input("Focus target (minutes)", min_value=1, max_value=180, value=prefs["focus_minutes"], disabled=workspace().active_focus() is not None)
+            motion = st.checkbox("Reduce motion", value=prefs["reduced_motion"])
+            zone = st.text_input("Your time zone", prefs["timezone"], help="IANA time zone, for example America/Los_Angeles, Asia/Shanghai or UTC.")
+            st.caption("Your time zone controls daily progress checks and displayed session times.")
+            with st.expander("Local model connection"):
+                host = st.text_input("Ollama address", prefs["ollama_host"])
+                model = st.text_input("Model name", prefs["model"])
+                st.caption("The model runs on the computer at this address. Use 127.0.0.1 for local-only planning.")
+            save = st.form_submit_button("Save preferences", type="primary")
+        if save:
+            try:
+                ZoneInfo(zone)
+                if not host.startswith(("http://", "https://")):
+                    raise ValueError("The Ollama address must start with http:// or https://.")
+                workspace().save_settings({"pet_name": name.strip(), "companion_tone": tone, "focus_minutes": int(minutes),
+                                           "reduced_motion": motion, "timezone": zone, "model": model.strip(), "ollama_host": host.rstrip("/")})
+                notice("Your preferences are saved.")
+                st.rerun()
+            except (ValueError, ZoneInfoNotFoundError, sqlite3.Error) as error:
+                display_error(error)
+        if st.button("Check model connection", icon=":material/lan:"):
+            try:
+                with urlopen(prefs["ollama_host"].rstrip("/") + "/api/tags", timeout=4) as response:
+                    models = json.load(response).get("models", [])
+                names = [item["name"] for item in models]
+                if prefs["model"] in names:
+                    st.success(f"Connected. {prefs['model']} is available.")
+                else:
+                    st.warning(f"Ollama is connected. Download your model first: ollama pull {prefs['model']}")
+            except (URLError, OSError, ValueError):
+                st.error("Cannot reach Ollama. Start Ollama and check the address above.")
+        st.caption("Dog companion · current release. More companions can join later.")
+
+
+def chat_panel(project_id: int | None) -> None:
+    ws = workspace()
+    with st.container(key="chat_panel"):
+        eyebrow("YOUR PROJECT AGENT")
+        st.subheader("Plan with Pawgress")
+        st.caption("A clear next step, with a little company along the way.")
+        with st.container(height=380, border=False, key="chat_history", autoscroll=True):
+            history = ws.chat_history(project_id) if project_id else []
+            if not history:
+                with st.chat_message("assistant", avatar=str(ROOT / "assets" / "logo.png")):
+                    st.write("What changed since your last update? Ask about your progress, priorities or a task that needs attention." if project_id else "Start with a goal and save your plan. Then we can check your real progress together.")
+            for message in history:
+                with st.chat_message(message["role"], avatar=str(ROOT / "assets" / "logo.png") if message["role"] == "assistant" else None):
+                    st.markdown(message["content"])
+                    if message.get("activity"):
+                        with st.expander("How this answer was checked"):
+                            st.json(message["activity"], expanded=False)
+        prompt = None
+        retry = False
+        if project_id:
+            a, b, c = st.columns(3, gap="small")
+            for column, label, question in ((a, "Progress", "Am I on track?"), (b, "Next step", "What should I focus on next?"), (c, "Risks", "Which unfinished tasks need attention and why?")):
+                if column.button(label, key=f"chat_{label}_{project_id}", width="stretch"):
+                    prompt = question
+        typed = st.chat_input("Ask about your project…", key=f"chat_input_{project_id}", disabled=project_id is None, max_chars=2000)
+        prompt = typed or prompt
+        st.caption("Reads your saved project. Schedule queries are read-only; date changes are not applied automatically.")
+        last_error = st.session_state.get(f"chat_error_{project_id}")
+        if last_error:
+            st.warning(last_error["message"])
+            if st.button("Retry last message", key=f"retry_{project_id}"):
+                prompt, retry = last_error["prompt"], True
+        if prompt and project_id:
+            if not retry:
+                ws.append_chat(project_id, "user", prompt)
+            try:
+                prefs = preferences()
+                style = "Be concise and direct." if prefs["companion_tone"] == "direct" else "Use a warm, encouraging tone."
+                with st.spinner("Checking your saved project…", show_time=True):
+                    result = ask_project_agent(str(project_id), prompt + "\nResponse preference: " + style,
+                                               schedule_reader=lambda value: ws.schedule_reader(value, as_of=local_today()),
+                                               client=AgentClient(host=prefs["ollama_host"], timeout=180), model=prefs["model"])
+                ws.append_chat(project_id, "assistant", result["answer"], activity={"events": result["activity"], "model": result["model"], "elapsed_seconds": result["elapsed_seconds"]})
+                st.session_state.pop(f"chat_error_{project_id}", None)
+                st.rerun()
+            except AgentError as error:
+                st.session_state[f"chat_error_{project_id}"] = {"prompt": prompt, "message": str(error)}
+                st.rerun()
+
+
+def sidebar(projects: list[dict]) -> int | None:
+    if "pending_project" in st.session_state:
+        st.session_state.project_picker = st.session_state.pop("pending_project")
+    if "pending_nav" in st.session_state:
+        st.session_state.navigation = st.session_state.pop("pending_nav")
+    lookup = {p["id"]: p for p in projects}
+    options = [None, *lookup]
+    if "project_picker" not in st.session_state:
+        st.session_state.project_picker = projects[0]["id"] if projects else None
+    if st.session_state.project_picker not in options:
+        st.session_state.project_picker = None
+    with st.sidebar:
+        st.html(f'<div class="pg-brand"><img src="{asset("logo.png")}" alt="">pawgress</div>')
+        st.radio("Your space", ["Overview", "Timeline", "My companion", "Settings"], key="navigation", label_visibility="collapsed")
+        st.divider()
+        eyebrow("YOUR PROJECTS")
+        selected = st.selectbox("Project", options, format_func=lambda value: "New project" if value is None else lookup[value]["display_name"], key="project_picker", placeholder="New project", disabled="draft" in st.session_state, label_visibility="collapsed")
+        if st.button("New project", width="stretch", icon=":material/add:", disabled="draft" in st.session_state):
+            st.session_state.pending_project = None
+            st.session_state.pending_nav = "Overview"
+            st.rerun()
+        active = workspace().active_focus()
+        if active:
+            st.caption("A focus session is running. Your timer survives page refreshes.")
+            if selected != active["project_id"] and st.button("Return to focus"):
+                st.session_state.pending_project = active["project_id"]
+                st.session_state.pending_nav = "Overview"
+                st.rerun()
+        st.divider()
+        st.caption("Little steps make a home.")
+        st.caption("A project agent for your plans, progress and next steps.")
+    return selected
+
+
+def main() -> None:
+    st.set_page_config(page_title="Pawgress · Your project agent", page_icon=str(ROOT / "assets" / "logo.png"), layout="wide", initial_sidebar_state="expanded")
+    st.html(f'<style>{(ROOT / "assets" / "theme.css").read_text()}</style>')
+    try:
+        ws = workspace()
+        selected = sidebar(ws.list_projects())
+        navigation = st.session_state.navigation
+        title = {"Overview": "Your next step, made clear.", "Timeline": "A clear path, with room to grow.",
+                 "My companion": "A little place to call home.", "Settings": "Your workspace, your pace."}[navigation]
+        eyebrow("YOUR WORKSPACE")
+        st.title(title)
+        st.caption("Your project agent for clear plans, focused work and steady progress.")
+        if text := st.session_state.pop("notice", None):
+            st.success(text)
+        main_column, chat_column = st.columns([2.2, 1], gap="large")
+        with main_column:
+            if "draft" in st.session_state:
+                review_plan()
+            elif navigation == "Settings":
+                settings_page()
+            elif selected is None:
+                goal_form()
+            else:
+                snapshot = ws.snapshot(selected)
+                assessment = ws.assessment(selected, as_of=local_today())
+                if navigation == "Overview":
+                    project_summary(snapshot, assessment)
+                    task_panel(snapshot)
+                    focus_panel(selected)
+                    saved_timeline(snapshot, assessment)
+                    focus_history(snapshot)
+                elif navigation == "Timeline":
+                    saved_timeline(snapshot, assessment)
+                    task_panel(snapshot, all_tasks=True)
+                    focus_history(snapshot)
+                else:
+                    companion_page(selected)
+                    saved_timeline(snapshot, assessment)
+        with chat_column:
+            chat_panel(selected)
+    except (ValueError, KeyError, sqlite3.Error, ZoneInfoNotFoundError) as error:
+        display_error(error)
+        st.caption("Your saved data has not been reset. Check your local database and configuration, then refresh.")
+
+
+if __name__ == "__main__":
+    main()

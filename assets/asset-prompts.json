@@ -1,0 +1,89 @@
+{
+  "generator": "OpenAI built-in image_gen",
+  "reference": "COMM586 Final Pitch (2).pptx cover, extracted image4.png",
+  "created": "2026-10-15",
+  "assets": [
+    {
+      "name": "dog-idle",
+      "prompt": "Use case: identity-preserve. Asset type: transparent 3D pet character PNG for Pawgress UI. Reference image establishes the EXACT puppy identity: cute black-and-white long-eared spaniel, soft wavy dark ears, white forehead blaze, white muzzle and chest, big expressive dark eyes, small black nose. Generate ONLY this one puppy, full body, sitting calmly with a friendly attentive expression. Add a small tasteful mist-blue fabric bandana around its neck, matching the white/mist-blue product palette. Premium detailed 3D fur, natural puppy anatomy, warm soft daylight, delicate contact shadow. Front three-quarter view looking gently toward viewer, centered square composition, all ears, paws and tail fully inside generous transparent margins. NO castle or furniture, no scenery, no extra objects, no words or UI, no watermark or checkerboard. Truly transparent background. Preserve identity and natural black-white fur, use warm color light and mist-blue bandana rather than a monochrome black-white render.",
+      "file": "idle.png",
+      "source_generation_file": "exec-25e8c13c-4a6a-4203-949b-371b01d386cb.png"
+    },
+    {
+      "name": "dog-building",
+      "prompt": "Use case: identity-preserve. Asset type: transparent 3D working pet character PNG for Pawgress UI. Reference image establishes the EXACT puppy identity: cute black-and-white long-eared spaniel, soft wavy dark ears, white forehead blaze, white muzzle/chest, big expressive dark eyes, black nose. Generate ONLY this puppy actively helping BUILD its home: standing low on hind paws, front paws carefully holding a small pale-oak rectangular building block, looking toward the block with a focused cheerful expression. A small mist-blue fabric bandana around its neck. No hardhat. Premium detailed 3D fur, natural cute anatomy, warm soft daylight, delicate contact shadow. Front three-quarter view facing a little toward the right where a house will be composited in UI. Centered square composition, full ears, paws and tail inside generous transparent margins. NO castle or furniture, no scenery, no extra characters, no text/UI/watermark/checkerboard. Truly transparent background. Keep natural black-white fur with warm color lighting and blue bandana.",
+      "file": "focusing.png",
+      "source_generation_file": "exec-e8cb9765-ba63-46a8-8dc6-0bcfb00f87c3.png"
+    },
+    {
+      "name": "dog-happy",
+      "prompt": "Use case: identity-preserve. Asset type: transparent 3D celebration pet character PNG for Pawgress UI. Reference image establishes the EXACT puppy identity: cute black-and-white long-eared spaniel, soft wavy dark ears, white forehead blaze, white muzzle/chest, big expressive dark eyes, black nose. Generate ONLY this puppy sitting happily, raising one front paw in a friendly congratulations gesture and smiling with a tiny visible pink tongue. A small mist-blue fabric bandana around its neck. Premium detailed 3D fur, natural cute anatomy, warm soft daylight and delicate contact shadow. Front three-quarter view looking at viewer. Centered square composition with all ears/paws/tail inside generous transparent margins. NO castle or furniture, scenery, confetti, text, UI, watermark or checkerboard. Truly transparent background. Natural black-white fur and warm color lighting with blue bandana.",
+      "file": "session_finished.png",
+      "source_generation_file": "exec-25e13ac6-0cd1-47f8-aa84-bffd8e46d740.png"
+    },
+    {
+      "name": "world-3",
+      "prompt": "Use case: stylized-concept. Asset type: transparent PNG architectural home asset for the Pawgress project companion web app, shown in a white and mist-blue premium minimal interface. Input image is ONLY an architectural style reference: preserve the rounded arches, stepped platforms, small tower, stairs and tactile material language of its 3D castle. Generate a compact, beautifully finished miniature home at its FINAL milestone stage, centered on one low ivory rounded rectangular plinth, entire building visible. Warm ivory stucco, a few mist-blue architectural accents, pale bleached-oak doors, tiny natural sage plants in 2 pots, a small mist-blue fabric flag on the upper tower. Three tiers of architecture with a main arched doorway and winding simple stairs. Small-scale high-end 3D diorama, matte ceramic-like tactile surfaces, soft daylight, realistic gentle contact shadows. Front three-quarter view, camera slightly above eye level, landscape 3:2 canvas, building centered with generous transparent margins so nothing clips. NO dog or any animal, no people, no text, no letters, no UI, no checkerboard pixels. Truly transparent background. Avoid black background, grayscale overall palette, glossy plastic, overly ornate castle.",
+      "file": "world-3.png",
+      "source_generation_file": "exec-f176d717-bd74-4606-95af-36fac4670f24.png"
+    },
+    {
+      "name": "world-0",
+      "prompt": "Use case: stylized-concept. Edit this transparent 3D home diorama into an earlier construction milestone for the SAME Pawgress game asset set. This is the initial STAGE 0 before any milestone has been completed. Keep only the EXACT low ivory rectangular rounded plinth from the reference, in the same position, angle and size, with an empty flat floor, four very low pale-blue outline markers showing where a home will be built, and a small neatly stacked pile of bleached-oak building blocks at the right edge. REMOVE all erected walls, arches, stairs, tower and flag. An appealing quiet beginning, not a finished house. Preserve the exact landscape 3:2 canvas, camera, architectural proportions, warm ivory matte stucco, mist-blue accents, bleached oak, soft daylight, delicate contact shadow and generous transparent margins. Do not rescale or recenter the entire plinth. Truly transparent background. No animals, people, text, UI, extra scenery, checkerboard pixels or black backdrop. This is an architectural game asset, not a screenshot.",
+      "file": "world-0.png",
+      "source_generation_file": "exec-202a16b1-1518-4dd6-b6cf-ea00a4f6f9f4.png"
+    },
+    {
+      "name": "world-1",
+      "prompt": "Use case: stylized-concept. Edit this transparent 3D home diorama into an earlier construction milestone for the SAME Pawgress game asset set. This is STAGE 1 after the first of three milestones. Keep the EXACT low ivory rounded rectangular plinth in the same position, angle and size. Keep only the ground-floor ivory room with its pale-oak arched front door, a very short stair and a single small sage plant in a pot. REMOVE the upper floors, tower, flag, tall walls and most extra arches. The silhouette is visibly low, just one inviting room and a simple low mist-blue side wall. Do not fill the empty space where upper floors used to be. Preserve the exact landscape 3:2 canvas, camera, architectural proportions, warm ivory matte stucco, mist-blue accents, bleached oak, soft daylight, delicate contact shadow and generous transparent margins. Do not rescale or recenter the entire plinth. Truly transparent background. No animals, people, text, UI, extra scenery, checkerboard pixels or black backdrop. This is an architectural game asset, not a screenshot.",
+      "file": "world-1.png",
+      "source_generation_file": "exec-b3be9648-396b-42b3-9c7a-dc1bf9d1eced.png"
+    },
+    {
+      "name": "world-2",
+      "prompt": "Use case: stylized-concept. Edit this transparent 3D home diorama into an earlier construction milestone for the SAME Pawgress game asset set. This is STAGE 2 after two of three milestones. Keep the EXACT low ivory rounded rectangular plinth in the same position, angle and size. Keep the ground floor and the second stepped floor with arches, pale-oak front door, stairs and two small sage plants. REMOVE ONLY the highest central tower and flag: the top of the building is a clearly unfinished low open terrace ready for a tower. Keep mist-blue accents. Make the silhouette visibly lower than the reference final house. Preserve the exact landscape 3:2 canvas, camera, architectural proportions, warm ivory matte stucco, mist-blue accents, bleached oak, soft daylight, delicate contact shadow and generous transparent margins. Do not rescale or recenter the entire plinth. Truly transparent background. No animals, people, text, UI, extra scenery, checkerboard pixels or black backdrop. This is an architectural game asset, not a screenshot.",
+      "file": "world-2.png",
+      "source_generation_file": "exec-621bebd1-5f25-4472-93f1-ee20bd98f606.png"
+    },
+    {
+      "name": "room",
+      "file": "room.png",
+      "prompt": "Use case: stylized-concept. Asset type: transparent PNG 3D interior room background for Pawgress pet companion web app. Input image 1 is only an architectural/material/color reference: warm ivory rounded stucco, pale oak, mist-blue, premium tactile matte 3D; input image 2 establishes a puppy's scale and fur style but DO NOT include any animal. Create an empty inviting miniature cutaway room interior, a wide floor platform and two rear walls meeting in a gentle corner. Warm ivory floor and wall, muted mist-blue accent wall, one large rounded arched window with thin pale-oak framing and pale blue glass, soft warm daylight entering, a simple small ivory oval textured rug in the central front floor. Camera is three-quarter front, slightly above eye level, landscape 3:2 canvas. Keep the front and top open like an architectural dollhouse. Floor occupies the lower half, with generous empty space to layer a puppy and collectible objects later. Entire room shell, floor base and walls fully visible centered with generous transparent margin, no edge cropping. Elegant, restrained, high quality, a warm lived-in material feeling but uncluttered. Only floor, two walls, window and rug: NO dog, animal, people, bowl, toys, bed, food, furniture, text, icons, UI, watermark or checkerboard. Truly transparent outside the room; no background rectangle or scenery. Preserve real color, not monochrome.",
+      "reference_inputs": [
+        "world-3.png (architectural and material reference)",
+        "dog-idle.png (pet scale and visual style reference only)"
+      ],
+      "source_generation_file": "exec-76aa3f2c-6491-4118-90ab-7598beb3b3ff.png"
+    },
+    {
+      "name": "item-ball",
+      "file": "item-ball.png",
+      "prompt": "Use case: stylized-concept. Asset type: transparent isolated PNG collectible pet item for Pawgress companion app. Input image 1 provides material and light style only, input image 2 provides the puppy and mist-blue bandana aesthetic only; do NOT include the dog or architecture. Generate one small beautiful dog toy ball, matte soft rubber with wide curved panels of mist-blue and gentle warm apricot, subtle realistic texture and seams. Premium tactile 3D render, warm soft daylight from upper left, natural tiny contact shadow, front three-quarter view slightly above, one complete ball centered in square canvas with generous transparent margins. Fully colored, restrained and refined. No scene, floor plane, people, animals, furniture, text, logos, UI, watermark or checkerboard. Truly transparent background.",
+      "reference_inputs": [
+        "world-3.png (architectural and material reference)",
+        "dog-idle.png (pet scale and visual style reference only)"
+      ],
+      "source_generation_file": "exec-c0253525-3fb8-42b6-9774-6fb3292ad469.png"
+    },
+    {
+      "name": "item-bed",
+      "file": "item-bed.png",
+      "prompt": "Use case: stylized-concept. Asset type: transparent isolated PNG unlockable pet item for Pawgress companion app. Input image 1 provides architectural material/color/light style only, input image 2 provides a puppy's scale and mist-blue bandana aesthetic only; do NOT include any dog or architecture. Generate one cozy small puppy bed: low oval padded nest with a mist-blue woven fabric outer bolster and soft warm-ivory cushion inside, subtle piping, high-end natural fabric texture. Premium tactile matte 3D render, warm soft daylight from upper left, natural delicate contact shadow, front three-quarter view slightly above so the interior cushion is visible. Centered square composition with generous transparent margins, entire bed fully visible. Refined calm colored palette, not monochrome. No animals, other furniture, room, floor plane, letters, logos, UI, watermark or checkerboard. Truly transparent background.",
+      "reference_inputs": [
+        "world-3.png (architectural and material reference)",
+        "dog-idle.png (pet scale and visual style reference only)"
+      ],
+      "source_generation_file": "exec-66ed6a9f-1201-43ed-9a98-00738e02444f.png"
+    },
+    {
+      "name": "item-treat",
+      "file": "item-treat.png",
+      "prompt": "Use case: stylized-concept. Asset type: transparent isolated PNG pet reward collectible for Pawgress companion app. Input image 1 provides architectural material/color/light style only, input image 2 provides a puppy's scale only; do NOT include dog or architecture. Generate one small shallow pale bleached-oak dog treat bowl with a soft rounded rim, holding three small warm golden biscuit treats. Fine subtle oak grain, tactile matte finish, a tiny mist-blue accent ring near the base. Premium tasteful 3D render, soft warm daylight from upper left and delicate contact shadow, front three-quarter view slightly above so biscuits are visible. One complete bowl centered in square composition with generous transparent margins. Natural colored, warm and refined. No animals, other furniture, room, floor plane, text, logos, UI, watermark or checkerboard. Truly transparent background.",
+      "reference_inputs": [
+        "world-3.png (architectural and material reference)",
+        "dog-idle.png (pet scale and visual style reference only)"
+      ],
+      "source_generation_file": "exec-a4950b46-f356-4cac-b941-fa928756f26c.png"
+    }
+  ]
+}

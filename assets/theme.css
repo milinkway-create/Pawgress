@@ -1,0 +1,144 @@
+/* Pawgress: native Streamlit controls with the selected task-first identity. */
+:root {
+  --pg-canvas: #f5f8fc;
+  --pg-paper: #ffffff;
+  --pg-mist: #eaf2fb;
+  --pg-blue: #4278b0;
+  --pg-ink: #243b50;
+  --pg-muted: #6b8198;
+  --pg-line: #e3ebf3;
+}
+.stApp {background: var(--pg-canvas); color: var(--pg-ink);}
+[data-testid="stMainBlockContainer"] {
+  max-width: 1560px; padding: 4.5rem 2rem 3.5rem;
+}
+[data-testid="stSidebar"] {background: #fbfdff; border-right: 1px solid var(--pg-line);}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"] {padding-top: 1.2rem;}
+[data-testid="stHeader"] {background: rgba(245,248,252,.94);}
+h1, h2, h3 {color: var(--pg-ink); letter-spacing: -.035em;}
+h1 {font-size: 2rem!important; font-weight: 650!important;}
+h2 {font-size: 1.25rem!important; font-weight: 650!important;}
+h3 {font-size: 1.08rem!important; font-weight: 630!important;}
+[data-testid="stCaptionContainer"] {color: var(--pg-muted); line-height: 1.55;}
+[data-testid="stMarkdownContainer"] p {line-height: 1.6;}
+div.stButton > button, div.stDownloadButton > button,
+div.stFormSubmitButton > button {
+  border-radius: 9px; min-height: 2.45rem; font-size: .88rem;
+  font-weight: 550; border-color: #dce7f2; color: #436a91;
+  transition: background .15s, border-color .15s;
+}
+div.stButton > button:hover, div.stFormSubmitButton > button:hover {
+  border-color: #a5bfd9; background: #f3f8fd; color: #2c608f;
+}
+div.stButton > button[kind="primary"],
+div.stFormSubmitButton > button[kind="primary"] {
+  background: var(--pg-blue); border-color: var(--pg-blue); color: white;
+  box-shadow: 0 3px 8px #4278b017;
+}
+div.stButton > button[kind="primary"]:hover,
+div.stFormSubmitButton > button[kind="primary"]:hover {
+  background: #356a9f; border-color: #356a9f; color: white;
+}
+[data-baseweb="input"], [data-baseweb="select"] > div,
+[data-testid="stTextArea"] textarea {
+  border-radius: 9px; background: #fcfdff;
+}
+[data-testid="stTextInput"] input,
+[data-testid="stTextArea"] textarea {color: var(--pg-ink);}
+[data-testid="stForm"] {border-color: var(--pg-line); border-radius: 12px;}
+[data-testid="stProgressBarTrack"] {background: #eaf0f6;}
+[data-testid="stProgressBarTrack"] > div {background: #88afce;}
+[data-testid="stMetricValue"] {font-size: 1.6rem; letter-spacing: -.04em;}
+[data-testid="stMetricLabel"] {color: var(--pg-muted);}
+.st-key-project_summary, .st-key-task_panel, .st-key-focus_panel,
+.st-key-timeline_panel, .st-key-pet_panel, .st-key-chat_panel,
+.st-key-plan_review, .st-key-goal_panel {
+  background: var(--pg-paper); border: 1px solid var(--pg-line);
+  border-radius: 15px; box-shadow: 0 3px 14px #355d7c03;
+  padding: 1.3rem 1.4rem;
+}
+.st-key-project_summary {background: linear-gradient(110deg,white 68%,#f7fbff);}
+.st-key-focus_panel {background: linear-gradient(145deg,#f8fbfe,white);}
+.st-key-chat_panel {position: sticky; top: 1rem; padding: 1.1rem;}
+.st-key-chat_history {border: 0!important;}
+.st-key-chat_panel [data-testid="stChatMessage"] {
+  background: #f4f8fd; border-radius: 12px; padding: .85rem .9rem;
+}
+.st-key-chat_panel [data-testid="stChatMessage"] p {font-size: .9rem;}
+.st-key-chat_panel [data-testid="stChatInput"] {
+  border: 1px solid #dbe7f3; border-radius: 11px; background: #fcfdff;
+}
+.st-key-chat_panel [data-testid="stChatInput"] textarea {font-size: .9rem;}
+.st-key-chat_panel [data-testid="stVerticalBlock"] {gap: .7rem;}
+.pg-brand {display:flex; align-items:center; gap:10px; margin-bottom:1.7rem;
+  font-weight:720; letter-spacing:-.05em; font-size:1.55rem; color:#294561;}
+.pg-brand img {width:30px; height:30px; object-fit:contain;}
+.pg-eyebrow {color:#8397aa; text-transform:uppercase; font-size:.66rem;
+  letter-spacing:.16em; font-weight:700; margin:0 0 .5rem;}
+.pg-chip {display:inline-flex; align-items:center; gap:6px; padding:5px 9px;
+  border:1px solid #dcebe2; color:#547f67; background:#edf6f0;
+  border-radius:6px; font-size:.75rem; font-weight:600;}
+.pg-chip.at_risk {color:#99763d; background:#fcf6eb; border-color:#efe3ca;}
+.pg-chip.behind {color:#a06a5c; background:#fcf0eb; border-color:#f0ded4;}
+.pg-chip.insufficient_data {color:#71869b; background:#f0f4f9; border-color:#e3eaf2;}
+.pg-scene {position:relative; width:100%; min-height:230px; aspect-ratio:1.55;
+  overflow:hidden; border-radius:12px;
+  background:radial-gradient(ellipse at 55% 68%,#e8f1fa,transparent 72%);}
+.pg-scene img {position:absolute; object-fit:contain; pointer-events:none;}
+.pg-scene .pg-world {width:100%; height:100%; right:0; bottom:0;}
+.pg-scene .pg-dog {width:42%; height:76%; left:33%; bottom:-3%; z-index:2;}
+.pg-scene.outside .pg-dog {left:1%; width:39%; height:73%; bottom:-2%;}
+.pg-scene.outside .pg-world {right:-12%; width:95%;}
+.pg-scene .pg-bed {width:31%; height:35%; left:2%; bottom:7%; z-index:1;}
+.pg-scene .pg-ball {width:16%; height:22%; left:23%; bottom:0; z-index:3;}
+.pg-scene .pg-treat {width:23%; height:27%; right:1%; bottom:3%; z-index:3;}
+.pg-focus-clock {font-variant-numeric:tabular-nums; font-size:2.7rem; line-height:1.3;
+  color:#2c506e; letter-spacing:-.055em; font-weight:450; margin:.4rem 0;}
+.pg-empty {padding:1.2rem 0; color:var(--pg-muted); font-size:.9rem;}
+.pg-task-meta {color:#7c91a6; font-size:.75rem; line-height:1.5;}
+.pg-timeline {border-left:2px solid #e2ecf5; margin:.6rem 0 .6rem .3rem; padding-left:1rem;}
+.pg-timeline-item {position:relative; padding:0 0 1rem .2rem;}
+.pg-timeline-item::before {content:""; position:absolute; left:-1.64rem; top:.35rem;
+  width:.55rem; height:.55rem; border-radius:50%; background:#9abbd6;
+  border:3px solid white; box-shadow:0 0 0 1px #dfebf6;}
+.pg-timeline-title {font-size:.92rem; color:#365976; font-weight:600;}
+@media(min-width:1100px) {
+  [data-testid="stSidebar"] {min-width:215px!important; width:215px!important;}
+}
+@media(max-width:1000px) {
+  [data-testid="stMainBlockContainer"] {padding:4.5rem 1.2rem 2.5rem;}
+  .st-key-chat_panel {position:static;}
+  .st-key-project_summary, .st-key-task_panel, .st-key-focus_panel,
+  .st-key-timeline_panel, .st-key-pet_panel, .st-key-plan_review,
+  .st-key-goal_panel {padding:1rem;}
+}
+@media(prefers-reduced-motion:reduce) {* {animation:none!important; transition:none!important;}}
+
+/* Keep the companion secondary to the task workspace. */
+.st-key-project_summary .pg-scene{min-height:145px;height:175px;aspect-ratio:auto}
+.st-key-focus_panel .pg-scene{min-height:190px;height:230px;aspect-ratio:auto}
+.pg-scene.inside .pg-dog{left:43%;width:32%;height:72%;bottom:6%}
+.pg-scene.inside .pg-bed{left:24%;width:24%;height:29%;bottom:13%}
+.pg-scene.inside .pg-ball{left:39%;width:12%;height:20%;bottom:7%}
+.pg-scene.inside .pg-treat{right:19%;width:17%;height:24%;bottom:13%}
+.pg-dog.building{animation:pg-build 2s ease-in-out infinite;transform-origin:50% 90%}
+@keyframes pg-build{0%,100%{transform:rotate(-1deg) translateY(0)}50%{transform:rotate(1deg) translateY(-3px)}}
+[data-testid="stHorizontalBlock"]{row-gap:1rem}
+.st-key-chat_panel [data-testid="stCaptionContainer"]{font-size:.78rem}
+@media(max-width:680px){[data-testid="stMainBlockContainer"]{padding:4.5rem .8rem}.st-key-chat_panel{padding:1rem}.st-key-project_summary .pg-scene{height:175px}.pg-scene{min-height:210px}}
+
+button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-primaryFormSubmit"]{background:var(--pg-blue)!important;border-color:var(--pg-blue)!important;color:white!important}button[data-testid="stBaseButton-primary"] p,button[data-testid="stBaseButton-primaryFormSubmit"] p{color:white!important}
+[data-testid="stSidebar"] [data-testid="stRadio"] label{padding:.5rem .7rem;border-radius:8px;margin:2px 0}
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked){background:#eaf2fb;color:#4278b0}
+
+/* Compact native heading and row spacing keeps tasks and chat in view. */
+.st-key-project_summary h3,.st-key-task_panel h3,.st-key-chat_panel h3,
+.st-key-focus_panel h3,.st-key-timeline_panel h3,.st-key-pet_panel h3{padding:.15rem 0 .4rem!important}
+.st-key-project_summary [data-testid="stVerticalBlock"],
+.st-key-task_panel [data-testid="stVerticalBlock"]{gap:.45rem}
+.st-key-task_panel hr{margin:.4rem 0}
+.st-key-chat_panel .pg-eyebrow{margin-bottom:.2rem}
+.st-key-chat_panel button{padding:.4rem .45rem;min-height:2.25rem}
+.st-key-chat_panel button p{font-size:.8rem!important}
+.st-key-chat_history{height:clamp(180px,calc(100vh - 590px),340px)!important}
+@media(max-width:680px){.st-key-chat_history{height:320px!important}}
