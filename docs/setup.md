@@ -8,7 +8,7 @@
 git clone https://github.com/milinkway-create/Pawgress.git
 cd Pawgress
 # PR 合并前查看本轮修改：
-git switch codex/ai-project-scheduling
+git switch codex/fast-plan-generation
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -29,7 +29,7 @@ ollama pull qwen3:4b
 ollama serve
 ```
 
-macOS/Linux 也可用唯一的模型启动脚本 `sh scripts/start_model.sh`。应用 **Settings → Check model connection** 确认模型存在。
+macOS/Linux 也可用唯一的模型启动脚本 `sh scripts/start_model.sh`。应用 **Settings → Check model connection** 确认模型存在，可先点 **Load model now** 预加载。
 
 界面的 Generate plan 与 Chat 均调用同一个 HTTP 客户端。Ollama 是单独的模型服务，不再额外安装 Python ollama SDK。AI 失败会显示错误；不会偷偷替换成固定答案。
 
@@ -39,6 +39,8 @@ macOS/Linux 也可用唯一的模型启动脚本 `sh scripts/start_model.sh`。�
 2. 更新任务状态、开始/结束专注、重启应用，确认保存成功。结束专注只保存时长；完成任务需另外确认。
 3. 模型启动后输入目标、项目开始日和截止日。AI 自行决定阶段数量与各阶段起止日，审核页会显示天数与分配理由。审核、保存；把一项任务改成 Blocked，再问 Chat 当前进度并查看工具证据。
 4. 开发测试与模型评估命令统一见 [README](../README.md)；课堂展示见 [Week 9 指南](week9-demo.md)。
+
+生成时会区分模型加载、生成和修正，并显示实际等待进度；模型预加载后保持 15 分钟。输出改为简短的项目第几天范围，再精确换算成日历日期，减少长解释与日期重复；不会平均分配工期。
 
 AI 不固定拆成三阶段，也不把工期平均分配。显示的阶段天数按 AI 选择的起止日计算，包含首尾日期；独立阶段可由 AI 判断并解释重叠。日期冲突时 AI 自动修正一次；仍无效则显示错误，不由代码另造时间表。
 
@@ -58,7 +60,7 @@ Settings 可保存相同偏好；环境变量优先。数据库、聊天记录�
 ## 故障排查与可选演示
 
 - 连不上模型：确认 Ollama 已启动、地址正确；检查 `ollama list`，缺少模型先下载。
-- 模型超时：等待加载、重试；展示机需要足够内存和算力。小模型测试结果不能代替默认模型的验收。
+- 模型超时：先在 Settings 点 Load model now，确认模型已加载；展示机需要足够内存和算力。小模型测试结果不能代替默认模型的验收。
 - 计划无效：阅读错误提示、调整目标或日期后重新生成。无效计划不会保存。
 - 云端的 `127.0.0.1` 指云服务器自身；要在线部署，需要服务器能访问的模型端点与持久化数据存储。
 

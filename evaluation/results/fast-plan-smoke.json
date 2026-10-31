@@ -1,0 +1,122 @@
+{
+  "recorded_at_utc": "2026-10-31T04:16:50.503482+00:00",
+  "model": "qwen3:0.6b",
+  "runtime": {
+    "version": "0.40.13"
+  },
+  "num_thread": 4,
+  "cpu_repacking": false,
+  "cases": [
+    {
+      "goal": "We want to finish a quick project, with fewer meetings, for a campaign",
+      "start_date": "2030-01-01",
+      "deadline": "2030-01-22",
+      "accepted": true,
+      "plan": {
+        "milestones": [
+          {
+            "title": "Finalize Campaign Materials",
+            "due_date": "2030-01-22",
+            "tasks": [
+              {
+                "title": "Design Campaign Visuals",
+                "due_date": "2030-01-01",
+                "status": "not_started"
+              },
+              {
+                "title": "Review and Finalize Campaign Materials",
+                "due_date": "2030-01-02",
+                "status": "not_started"
+              },
+              {
+                "title": "Launch Campaign",
+                "due_date": "2030-01-03",
+                "status": "not_started"
+              }
+            ],
+            "start_date": "2030-01-01",
+            "rationale": "Ensure all campaign elements are ready for launch and finalize the final design and content updates."
+          }
+        ]
+      },
+      "milestone_count": 1,
+      "elapsed_seconds": 14.38,
+      "first_content_seconds": 8.446,
+      "warmup": {
+        "already_loaded": false,
+        "elapsed_seconds": 5.682
+      },
+      "model_metrics": {
+        "done_reason": "stop",
+        "load_duration": 1589223323,
+        "total_duration": 8697059539,
+        "eval_count": 136,
+        "eval_duration": 5937020000,
+        "prompt_eval_count": 251
+      },
+      "raw_model_outputs": [
+        "{\n  \"milestones\": [\n    {\n      \"title\": \"Finalize Campaign Materials\",\n      \"start_day\": 1,\n      \"end_day\": 22,\n      \"why\": \"Ensure all campaign elements are ready for launch and finalize the final design and content updates.\",\n      \"tasks\": [\n        {\n          \"title\": \"Design Campaign Visuals\",\n          \"day\": 1\n        },\n        {\n          \"title\": \"Review and Finalize Campaign Materials\",\n          \"day\": 2\n        },\n        {\n          \"title\": \"Launch Campaign\",\n          \"day\": 3\n        }\n      ]\n    }\n  ]\n}"
+      ],
+      "request_count": 1
+    },
+    {
+      "goal": "Prepare one job application using an already finished resume: tailor one short cover letter, proofread and submit. Avoid unnecessary project phases.",
+      "start_date": "2030-01-01",
+      "deadline": "2030-01-10",
+      "accepted": true,
+      "plan": {
+        "milestones": [
+          {
+            "title": "Tailor cover letter",
+            "due_date": "2030-01-01",
+            "tasks": [
+              {
+                "title": "Tailor cover letter",
+                "due_date": "2030-01-01",
+                "status": "not_started"
+              }
+            ],
+            "start_date": "2030-01-01",
+            "rationale": "Ensure the cover letter aligns with the resume and meets the job requirements in one day of the task"
+          },
+          {
+            "title": "Proofread and submit",
+            "due_date": "2030-01-03",
+            "tasks": [
+              {
+                "title": "Proofread and submit",
+                "due_date": "2030-01-02",
+                "status": "not_started"
+              }
+            ],
+            "start_date": "2030-01-02",
+            "rationale": "Ensure the cover letter is polished and submitted by the deadline"
+          }
+        ]
+      },
+      "milestone_count": 2,
+      "elapsed_seconds": 7.983,
+      "first_content_seconds": 0.514,
+      "warmup": {
+        "already_loaded": true,
+        "elapsed_seconds": 0.0
+      },
+      "model_metrics": {
+        "done_reason": "stop",
+        "load_duration": 2699878,
+        "total_duration": 7980700942,
+        "eval_count": 173,
+        "eval_duration": 7469110000,
+        "prompt_eval_count": 261
+      },
+      "raw_model_outputs": [
+        "{\n  \"milestones\": [\n    {\n      \"title\": \"Tailor cover letter\",\n      \"start_day\": 1,\n      \"end_day\": 1,\n      \"why\": \"Ensure the cover letter aligns with the resume and meets the job requirements in one day of the task\",\n      \"tasks\": [\n        {\n          \"title\": \"Tailor cover letter\",\n          \"day\": 1\n        }\n      ]\n    },\n    {\n      \"title\": \"Proofread and submit\",\n      \"start_day\": 2,\n      \"end_day\": 3,\n      \"why\": \"Ensure the cover letter is polished and submitted by the deadline\",\n      \"tasks\": [\n        {\n          \"title\": \"Proofread and submit\",\n          \"day\": 2\n        }\n      ]\n    }\n  ]\n}"
+      ],
+      "request_count": 1
+    }
+  ],
+  "limits": [
+    "Small CPU smoke, not default qwen3:4b/laptop latency guarantees.",
+    "Prior archived latency is historical, not a controlled speed benchmark."
+  ]
+}

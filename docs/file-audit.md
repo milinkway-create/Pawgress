@@ -13,6 +13,8 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 
 ## Verification
 
+Current fast-generation checks: 92 tests plus 10 subtests, lint/format checks and two accepted live small-model plans. [Measured latency and limitations](../evaluation/REPORT.md) distinguish cold model loading from streamed generation.
+
 The current adaptive-planning smoke accepted 1/3 small-model plans and exposed remaining model/date/reasoning limitations and a tool-call failure. See [the measured report](../evaluation/REPORT.md); the earlier cleanup run below is a separate historical measurement.
 
 - Current scheduling revision: 84 tests plus 10 unittest subtests passed on Python 3.12, including variable phase counts, unequal/overlapping durations, model-only corrections, legacy migration and UI persistence. The earlier cleanup smoke below is historical.
@@ -48,6 +50,7 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [evaluation/__init__.py](../evaluation/__init__.py) | Package marker for the single evaluation entry point. |
 | [evaluation/e2e.py](../evaluation/e2e.py) | Internal helper reusing the current run's accepted plan/client; no duplicate CLI. |
 | [evaluation/results/adaptive-scheduling-smoke.json](../evaluation/results/adaptive-scheduling-smoke.json) | Current AI-scheduling live smoke; model-selected ranges/reasons and limitations. |
+| [evaluation/results/fast-plan-smoke.json](../evaluation/results/fast-plan-smoke.json) | Actual compact streamed planning latency, warm-up and generation metrics. |
 | [evaluation/results/cleanup-smoke.json](../evaluation/results/cleanup-smoke.json) | Current cleanup smoke evidence; JSON parsed. |
 | [evaluation/results/legacy-browser-verification.json](../evaluation/results/legacy-browser-verification.json) | Historical synthetic measured evidence; preserved without editing the recorded outputs. |
 | [evaluation/results/legacy-model-verification.json](../evaluation/results/legacy-model-verification.json) | Historical synthetic measured evidence; preserved without editing the recorded outputs. |
