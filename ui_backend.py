@@ -7,20 +7,22 @@ team's project/task/focus tables remain authoritative and unchanged.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import date, datetime, timezone
-import hashlib
-import json
 from pathlib import Path
 from threading import RLock
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from db import DEFAULT_DB_PATH, PawgressDB
+from model_client import DEFAULT_HOST, DEFAULT_MODEL, normalize_host
 from planner import validate_plan
 from progress import assess_progress
-
+from validation import calendar_day, utc_timestamp
 
 _UI_LOCK = RLock()
 _DEFAULT_SETTINGS = {
@@ -28,28 +30,17 @@ _DEFAULT_SETTINGS = {
     "companion_tone": "supportive",
     "focus_minutes": 25,
     "reduced_motion": False,
-    "model": "qwen3:4b",
+    "model": DEFAULT_MODEL,
     "timezone": "America/Los_Angeles",
+    "ollama_host": DEFAULT_HOST,
+    "room": "Inside",
 }
 
 
 def _utc(value: datetime | str | None = None) -> datetime:
     if value is None:
         return datetime.now(timezone.utc)
-    if isinstance(value, str):
-        try:
-            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise ValueError("Focus time must be an ISO date and time with a time zone.") from exc
-    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError("Focus time must include a time zone.")
-    return value.astimezone(timezone.utc)
-
-
-def _day(value: date | str) -> str:
-    if isinstance(value, datetime):
-        raise ValueError("A deadline must be a calendar date.")
-    return value.isoformat() if isinstance(value, date) else value
+    return utc_timestamp(value, "Focus time")
 
 
 class Workspace:
@@ -104,7 +95,9 @@ class Workspace:
             for project in projects:
                 title = self._get(db, f"project:{project['id']}:title", "")
                 project["display_name"] = title or project["goal"]
-                project["plan_source"] = self._get(db, f"project:{project['id']}:source", "imported")
+                project["plan_source"] = self._get(
+                    db, f"project:{project['id']}:source", "imported"
+                )
             return projects
 
     def snapshot(self, project_id: int) -> dict[str, Any]:
@@ -112,7 +105,9 @@ class Workspace:
             snapshot = db.get_project_snapshot(project_id)
             title = self._get(db, f"project:{project_id}:title", "")
             snapshot["project"]["display_name"] = title or snapshot["project"]["goal"]
-            snapshot["project"]["plan_source"] = self._get(db, f"project:{project_id}:source", "imported")
+            snapshot["project"]["plan_source"] = self._get(
+                db, f"project:{project_id}:source", "imported"
+            )
             return snapshot
 
     def assessment(self, project_id: int, as_of: date | str | None = None) -> dict[str, Any]:
@@ -120,25 +115,41 @@ class Workspace:
         return assess_progress(snapshot["project"], snapshot["tasks"], as_of=as_of).to_dict()
 
     def save_plan(
-        self, goal: str, deadline: date | str, plan: dict[str, Any],
-        title: str = "", draft_token: str = "", source: str = "ai",
+        self,
+        goal: str,
+        deadline: date | str,
+        plan: dict[str, Any],
+        title: str = "",
+        draft_token: str = "",
+        source: str = "ai",
     ) -> int:
-        deadline = _day(deadline)
+        deadline = calendar_day(deadline, "deadline").isoformat()
         clean = validate_plan(plan, deadline)
         if not isinstance(title, str) or not isinstance(draft_token, str):
             raise ValueError("Project title and draft token must be text.")
         if source not in {"ai", "example", "imported"}:
             raise ValueError("Plan source must be ai, example, or imported.")
-        fingerprint = hashlib.sha256(json.dumps(
-            {"goal": goal, "deadline": deadline, "plan": clean, "title": title.strip(), "source": source},
-            sort_keys=True, ensure_ascii=False,
-        ).encode()).hexdigest()
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "goal": goal,
+                    "deadline": deadline,
+                    "plan": clean,
+                    "title": title.strip(),
+                    "source": source,
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()
         key = f"draft:{draft_token}" if draft_token else None
         with self._write() as db:
             receipt = self._get(db, key) if key else None
             if receipt:
                 if receipt["fingerprint"] != fingerprint:
-                    raise ValueError("This draft has already been saved. Generate a new draft before saving changes.")
+                    raise ValueError(
+                        "This draft has already been saved. Generate a new draft before saving changes."
+                    )
                 self._project(db, receipt["project_id"])
                 return receipt["project_id"]
             project_id = db.create_project_with_plan(goal, deadline, clean["milestones"])
@@ -162,9 +173,22 @@ class Workspace:
     def save_settings(self, changes: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(changes, dict):
             raise ValueError("Settings must be a dictionary.")
+        if changes.keys() - _DEFAULT_SETTINGS.keys():
+            raise ValueError("Unknown workspace setting.")
+        if "companion_tone" in changes and changes["companion_tone"] not in {
+            "supportive",
+            "direct",
+        }:
+            raise ValueError("Response style must be supportive or direct.")
+        if "room" in changes and changes["room"] not in {"Inside", "Outside"}:
+            raise ValueError("Room must be Inside or Outside.")
+        if "ollama_host" in changes:
+            changes = {**changes, "ollama_host": normalize_host(changes["ollama_host"])}
         for key in ("pet_name", "companion_tone", "model", "timezone"):
             if key in changes and (not isinstance(changes[key], str) or not changes[key].strip()):
                 raise ValueError(f"{key.replace('_', ' ').capitalize()} cannot be empty.")
+        if "timezone" in changes:
+            ZoneInfo(changes["timezone"])
         if "focus_minutes" in changes:
             value = changes["focus_minutes"]
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 180:
@@ -182,7 +206,11 @@ class Workspace:
             return self._get(db, f"project:{project_id}:chat", [])
 
     def append_chat(
-        self, project_id: int, role: str, content: str, activity: Any = None,
+        self,
+        project_id: int,
+        role: str,
+        content: str,
+        activity: Any = None,
     ) -> dict[str, Any]:
         if role not in {"user", "assistant"}:
             raise ValueError("Chat role must be user or assistant.")
@@ -204,7 +232,10 @@ class Workspace:
             return self._get(db, "active_focus")
 
     def start_focus(
-        self, project_id: int, task_id: int, now: datetime | str | None = None,
+        self,
+        project_id: int,
+        task_id: int,
+        now: datetime | str | None = None,
     ) -> dict[str, Any]:
         started = _utc(now).isoformat()
         with self._write() as db:
@@ -219,8 +250,10 @@ class Workspace:
             if task["status"] == "done":
                 raise ValueError("Choose an unfinished task for a focus session.")
             active = {
-                "token": uuid4().hex, "project_id": project_id,
-                "task_id": task_id, "started_at": started,
+                "token": uuid4().hex,
+                "project_id": project_id,
+                "task_id": task_id,
+                "started_at": started,
             }
             self._put(db, "active_focus", active)
             return active
@@ -250,15 +283,23 @@ class Workspace:
             ).fetchone()
             if row is None:
                 session_id = db.record_focus_session(
-                    active["project_id"], active["task_id"], active["started_at"], ended,
+                    active["project_id"],
+                    active["task_id"],
+                    active["started_at"],
+                    ended,
                 )
                 row = db.connection.execute(
                     "SELECT * FROM focus_sessions WHERE id = ?", (session_id,)
                 ).fetchone()
             session = dict(row)
-            self._put(db, f"finished_focus:{token}", {
-                "session_id": session["id"], "project_id": active["project_id"],
-            })
+            self._put(
+                db,
+                f"finished_focus:{token}",
+                {
+                    "session_id": session["id"],
+                    "project_id": active["project_id"],
+                },
+            )
             current = self._get(db, "active_focus")
             if current and current["token"] == token:
                 self._put(db, "active_focus", None)
@@ -278,11 +319,13 @@ class Workspace:
             if tasks and all(task["id"] in done for task in tasks):
                 milestones.add(milestone["id"])
         reward["earned_milestones"] = sorted(milestones)
-        reward.update({
-            "ball": len(reward["earned_tasks"]) >= 2,
-            "bed": bool(milestones),
-            "stage": min(3, len(milestones)),
-        })
+        reward.update(
+            {
+                "ball": len(reward["earned_tasks"]) >= 2,
+                "bed": bool(milestones),
+                "stage": min(3, len(milestones)),
+            }
+        )
         self._put(db, key, reward)
         return reward
 
@@ -299,7 +342,9 @@ class Workspace:
             self._put(db, f"project:{project_id}:companion", reward)
             return reward
 
-    def schedule_reader(self, project_id: str, as_of: date | str | None = None) -> dict[str, Any] | None:
+    def schedule_reader(
+        self, project_id: str, as_of: date | str | None = None
+    ) -> dict[str, Any] | None:
         try:
             selected_id = int(project_id)
         except (TypeError, ValueError):
@@ -314,11 +359,18 @@ class Workspace:
         return {
             "project_id": str(project_id),
             "project_name": snapshot["project"]["display_name"],
-            "as_of": assessment["as_of"], "deadline": snapshot["project"]["deadline"],
-            "status": assessment["status"], "reason": assessment["reason"],
+            "as_of": assessment["as_of"],
+            "deadline": snapshot["project"]["deadline"],
+            "status": assessment["status"],
+            "reason": assessment["reason"],
             "data_source": "team_database",
-            "tasks": [{
-                "task_id": str(task["id"]), "title": task["title"], "due_date": task["due_date"],
-                "status": {"done": "completed"}.get(task["status"], task["status"]),
-            } for task in snapshot["tasks"]],
+            "tasks": [
+                {
+                    "task_id": str(task["id"]),
+                    "title": task["title"],
+                    "due_date": task["due_date"],
+                    "status": task["status"],
+                }
+                for task in snapshot["tasks"]
+            ],
         }

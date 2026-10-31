@@ -2,8 +2,8 @@
 
 Run from the repository root:
 
-    python3 scripts/demo_minyun_storage.py --reset
-    python3 scripts/demo_minyun_storage.py --show
+    python3 -m scripts.demo_minyun_storage --reset
+    python3 -m scripts.demo_minyun_storage --show
 
 Only the dedicated data/local/minyun_showcase.sqlite3 file is reset. The
 normal app database, data/local/pawgress.sqlite3, is never used by this demo.
@@ -13,20 +13,16 @@ No model, third-party library, or VS Code SQLite extension is required.
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 import csv
+import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-import sqlite3
-import sys
 
+from db import PawgressDB
+from progress import check_schedule
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-from db import PawgressDB  # noqa: E402
-from progress import check_schedule  # noqa: E402
-
 
 DEMO_DB = ROOT / "data" / "local" / "minyun_showcase.sqlite3"
 DEMO_CSV = ROOT / "data" / "local" / "minyun_showcase_tasks.csv"
@@ -51,26 +47,58 @@ def create_sample(*, reset: bool) -> None:
                     "title": "Research and interviews",
                     "due_date": today + timedelta(days=7),
                     "tasks": [
-                        {"title": "Define story angle", "due_date": today + timedelta(days=2), "estimated_minutes": 45},
-                        {"title": "Interview students", "due_date": today + timedelta(days=4), "estimated_minutes": 90},
-                        {"title": "Collect filming permissions", "due_date": today + timedelta(days=6), "estimated_minutes": 60},
+                        {
+                            "title": "Define story angle",
+                            "due_date": today + timedelta(days=2),
+                            "estimated_minutes": 45,
+                        },
+                        {
+                            "title": "Interview students",
+                            "due_date": today + timedelta(days=4),
+                            "estimated_minutes": 90,
+                        },
+                        {
+                            "title": "Collect filming permissions",
+                            "due_date": today + timedelta(days=6),
+                            "estimated_minutes": 60,
+                        },
                     ],
                 },
                 {
                     "title": "Production and edit",
                     "due_date": today + timedelta(days=14),
                     "tasks": [
-                        {"title": "Record campus footage", "due_date": today + timedelta(days=9), "estimated_minutes": 120},
-                        {"title": "Edit footage", "due_date": today + timedelta(days=11), "estimated_minutes": 180},
-                        {"title": "Create captions", "due_date": today + timedelta(days=13), "estimated_minutes": 75},
+                        {
+                            "title": "Record campus footage",
+                            "due_date": today + timedelta(days=9),
+                            "estimated_minutes": 120,
+                        },
+                        {
+                            "title": "Edit footage",
+                            "due_date": today + timedelta(days=11),
+                            "estimated_minutes": 180,
+                        },
+                        {
+                            "title": "Create captions",
+                            "due_date": today + timedelta(days=13),
+                            "estimated_minutes": 75,
+                        },
                     ],
                 },
                 {
                     "title": "Review and submit",
                     "due_date": today + timedelta(days=21),
                     "tasks": [
-                        {"title": "Get class feedback", "due_date": today + timedelta(days=17), "estimated_minutes": 60},
-                        {"title": "Export final video", "due_date": today + timedelta(days=20), "estimated_minutes": 45},
+                        {
+                            "title": "Get class feedback",
+                            "due_date": today + timedelta(days=17),
+                            "estimated_minutes": 60,
+                        },
+                        {
+                            "title": "Export final video",
+                            "due_date": today + timedelta(days=20),
+                            "estimated_minutes": 45,
+                        },
                     ],
                 },
             ],
@@ -119,8 +147,14 @@ def show_saved_values() -> None:
     queries = (
         ("projects", "SELECT id, goal, deadline FROM projects ORDER BY id"),
         ("milestones", "SELECT id, project_id, title, due_date FROM milestones ORDER BY id"),
-        ("tasks", "SELECT id, project_id, title, due_date, status, completed_at FROM tasks ORDER BY id"),
-        ("focus_sessions", "SELECT id, project_id, task_id, duration_seconds FROM focus_sessions ORDER BY id"),
+        (
+            "tasks",
+            "SELECT id, project_id, title, due_date, status, completed_at FROM tasks ORDER BY id",
+        ),
+        (
+            "focus_sessions",
+            "SELECT id, project_id, task_id, duration_seconds FROM focus_sessions ORDER BY id",
+        ),
     )
     # A read-only connection proves these values really exist in the SQLite file.
     with closing(sqlite3.connect(f"{DEMO_DB.resolve().as_uri()}?mode=ro", uri=True)) as sql:
@@ -130,15 +164,9 @@ def show_saved_values() -> None:
             for row in sql.execute(statement):
                 print(" ", dict(row))
         export_tasks_csv(sql, result)
-    print(
-        f"\nprogress.py result: {result['status']} | "
-        f"{result['percent_complete']}% complete"
-    )
+    print(f"\nprogress.py result: {result['status']} | {result['percent_complete']}% complete")
     print("Reason:", result["reason"])
-    print(
-        f"Simulated 12 days later: {future['status']} | "
-        f"{future['percent_complete']}% complete"
-    )
+    print(f"Simulated 12 days later: {future['status']} | {future['percent_complete']}% complete")
     print("Reason:", future["reason"])
     print(f"CSV export from these stored rows: {DEMO_CSV}")
 
@@ -165,26 +193,33 @@ def export_tasks_csv(sql: sqlite3.Connection, progress: dict) -> None:
         raise RuntimeError("The showcase database contains no saved tasks")
     # The CSV is a view of SQLite values. It is regenerated on each --show.
     fieldnames = [
-        *rows[0].keys(), "assessment_as_of", "progress_status",
-        "percent_complete", "status_reason",
+        *rows[0].keys(),
+        "assessment_as_of",
+        "progress_status",
+        "percent_complete",
+        "status_reason",
     ]
     with DEMO_CSV.open("w", encoding="utf-8-sig", newline="") as target:
         writer = csv.DictWriter(target, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
-            writer.writerow({
-                **dict(row),
-                "assessment_as_of": progress["as_of"],
-                "progress_status": progress["status"],
-                "percent_complete": progress["percent_complete"],
-                "status_reason": progress["reason"],
-            })
+            writer.writerow(
+                {
+                    **dict(row),
+                    "assessment_as_of": progress["as_of"],
+                    "progress_status": progress["status"],
+                    "percent_complete": progress["percent_complete"],
+                    "status_reason": progress["reason"],
+                }
+            )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--reset", action="store_true", help="recreate only the dedicated showcase database")
+    mode.add_argument(
+        "--reset", action="store_true", help="recreate only the dedicated showcase database"
+    )
     mode.add_argument("--show", action="store_true", help="reopen and print stored SQLite rows")
     args = parser.parse_args()
     if args.reset:

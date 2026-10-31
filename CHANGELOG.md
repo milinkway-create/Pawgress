@@ -1,5 +1,20 @@
 # Changelog
 
+## Repository simplification — 2026-10-30
+
+- Replace two Ollama transports with `model_client.py`; remove the unused Python Ollama SDK dependency. Planning, chat, connection checks, CLI and evaluation use one client/error contract.
+- Move repeated plan/date/text/timestamp rules into `validation.py`. Preserve task time estimates, and reject invalid planning windows before a model call.
+- Move the runtime agent to root `agent.py`, fixture snapshots to `data/fixtures/schedules.json`, its optional CLI to `scripts/agent_demo.py`, and agent tests into the root test suite. Remove obsolete standalone requirements, duplicate model startup script and stale agent README.
+- Use canonical `done` task status in database, fixtures and agent; remove the completion-state translation. Retire unused duplicate schema definitions and database alias.
+- Validate setting names, style, room, timezone and model addresses at the workspace boundary.
+- Reuse shared Streamlit test helpers. Use one pytest command and a small Ruff configuration in CI; format Python consistently and remove unused imports/CSS.
+- Integrate real SQLite end-to-end evaluation into `evaluation.run --live`; remove the repeated agent-iteration command. Keep prior raw measurements under `evaluation/results/`, explicitly labelled historical.
+- Shorten README/setup/integration docs, correct obsolete claims, and add the file-by-file audit. Preserve author credits and the source PNG/runtime WebP pairs.
+- Replace the generic ignore template with project-specific exclusions for local databases, private configuration, caches and model downloads.
+
+Validation: 70 tests and 10 unittest subtests passed locally on Python 3.12, including actual HTTP transport tests and regression checks. Live cleanup smoke evidence and final review details are linked in `docs/file-audit.md`.
+
+
 ## Week 9 demo revision — 2026-10-30
 
 ### Fixed
@@ -35,4 +50,4 @@
 
 ### Known limits
 - Small synthetic evaluation; automatic structural checks do not establish semantic quality or answer faithfulness. See `evaluation/REPORT.md` for measured results and model-specific limits.
-- Local single-workspace architecture, large UI module and separate planner/agent transports remain. No public hosting or multiuser authorization is introduced.
+- At this earlier checkpoint, local single-workspace architecture, a large UI module and separate planner/agent transports remained; the cleanup above consolidates those transports. No public hosting or multiuser authorization is introduced.

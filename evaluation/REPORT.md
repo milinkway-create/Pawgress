@@ -2,6 +2,10 @@
 
 This is a small, measured checkpoint, not a claim that Pawgress is ready for public deployment. Synthetic scenarios avoid using personal project data. The default app model is still `qwen3:4b`; new measurements here use **`qwen3:0.6b` on Linux CPU, Ollama 0.40.13, four inference threads** because of this environment's memory constraints. Re-run on the presentation machine with the default model before quoting results for that model.
 
+## Cleanup connection check
+
+After consolidation, a fresh [cleanup smoke run](results/cleanup-smoke.json) used the shared HTTP client and canonical task states. One engineered plan was accepted (1/1), the plain-prompt baseline failed ingestion (0/1), all three agent tool scenarios succeeded, and all five real SQLite checks passed. Mean planning times were 12.589 s (engineered) and 7.799 s (baseline). This verifies the connected path on the small model; it is not a broad quality comparison. The earlier three-goal benchmark below is preserved as historical evidence.
+
 ## Measured results
 
 | Check | Sample | Baseline | Revised pipeline |
@@ -15,7 +19,7 @@ This is a small, measured checkpoint, not a claim that Pawgress is ready for pub
 
 The rule comparison is **not ML accuracy**: the expected labels encode the published date/status policy. It tests implementation and shows what the naive heuristic misses. The planning comparison uses the same model, dates, temperature 0 and CPU thread count. Baseline runs first, so latency includes cold-start/order effects. The baseline's fenced JSON also used incompatible keys such as `project_plan`, `miles` or `milesstones`; it failed the strict JSON ingestion path. No repair or retry was applied to either arm. One engineered output was rejected by plan validation; invalid output was not saved or silently replaced. These are pipeline acceptance metrics, not measures of semantic plan quality.
 
-Raw evidence: [rule results](rule-results.json), [live baseline/planner and initial agent outputs](live-results.json), [agent grounding iteration](agent-iteration-results.json), [real database end-to-end check](e2e-results.json). The first live run used the prior agent prompt; the iteration file measures the final explicit `next_task` prompt and code-added disclosure. The planning configuration is unchanged between these two agent runs.
+Raw evidence: [rule results](results/week9-rule-results.json), [live baseline/planner and initial agent outputs](results/week9-live-results.json), [agent grounding iteration](results/week9-agent-iteration-results.json), [real database end-to-end check](results/week9-e2e-results.json). The first live run used the prior agent prompt; the iteration file measures the final explicit `next_task` prompt and code-added disclosure. The planning configuration is unchanged between these two agent runs.
 
 ## Qualitative review and remaining failures
 
@@ -28,9 +32,9 @@ Raw evidence: [rule results](rule-results.json), [live baseline/planner and init
 
 ## Real pipeline and regression evidence
 
-The end-to-end script takes an actually generated accepted plan, saves it through `Workspace` into temporary real SQLite, marks a task blocked, and asks the real model to read that project. Its checks cover read-back, database source, current status, preserved blocked state and unchanged records after chat. It does not use a canned model answer. See `e2e-results.json` for the outcome and raw response.
+The end-to-end script takes an actually generated accepted plan, saves it through `Workspace` into temporary real SQLite, marks a task blocked, and asks the real model to read that project. Its checks cover read-back, database source, current status, preserved blocked state and unchanged records after chat. It does not use a canned model answer. See `results/week9-e2e-results.json` for the outcome and raw response.
 
-**Verification:** 36 application/planner/backend tests and 18 agent protocol/context tests pass on Python 3.12 in this environment.
+**Original Week 9 verification:** 36 application/planner/backend tests and 18 agent tests passed before cleanup. The current unified suite and transport checks are documented in the [file audit](../docs/file-audit.md).
 
 Application tests exercise the interactive Streamlit input/review/save flow, real temporary SQLite, model outage/retry, task status changes, timer persistence, rewards and project isolation. Failure injection additionally checks project/receipt, task/reward and focus/receipt rollback. Model responses in these UI tests are controlled doubles; live evidence comes from the separate JSON reports.
 
@@ -39,16 +43,15 @@ Application tests exercise the interactive Streamlit input/review/save flow, rea
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest tests -q
-(cd agent_demo && python -m unittest discover -s tests -v)
-python -m evaluation.run --output evaluation/rule-results.json
+python -m evaluation.run
 
 # Start Ollama and pull the model first. Use the same model in all commands.
 ollama pull qwen3:4b
-python -m evaluation.run --live --model qwen3:4b --output evaluation/live-results.json
-python -m evaluation.agent_iteration --model qwen3:4b
-python -m evaluation.e2e --model qwen3:4b
+python -m evaluation.run --live --model qwen3:4b
 ```
 
-For the smaller measured run use `--model qwen3:0.6b`; add `--cases 3` to `evaluation.run`. Defaults run all six planning goals. Scripts never start/download a model implicitly. Each command overwrites its selected report; use `--output` to preserve comparisons. `agent_iteration` now runs the final prompt; the historical before/after comparison above is preserved in the committed raw reports.
+The current live command includes agent cases and the temporary real SQLite check in one report; it writes `evaluation/results/latest.json`. The committed `week9-*` reports above retain the pre-cleanup measurements and original task-state convention. A new cleanup smoke result is recorded separately.
 
-Next evaluation: run the default model on the presentation machine, rate relevance/feasibility and factual grounding independently, include time-constrained and adversarial requests, and collect informal user feedback with explicit sample counts. Historical October 16 default-model timings in `docs/live-model-verification.json` are provenance, not new benchmark results.
+For the smaller measured run use `--model qwen3:0.6b`; add `--cases 3` to `evaluation.run`. Defaults run all six planning goals. Scripts never start/download a model implicitly. Use `--output` to preserve a new comparison instead of overwriting the latest report.
+
+Next evaluation: run the default model on the presentation machine, rate relevance/feasibility and factual grounding independently, include time-constrained and adversarial requests, and collect informal user feedback with explicit sample counts. Historical October 16 default-model timings in `evaluation/results/legacy-model-verification.json` are provenance, not new benchmark results.

@@ -3,9 +3,12 @@
 These TypedDicts describe values returned by db.py. Validation remains at the
 planner/database boundaries; constructing a type does not validate user input.
 """
-from typing import Literal, TypedDict
 
-TaskStatus = Literal['not_started', 'in_progress', 'blocked', 'done']
+from typing import Literal, TypedDict, get_args
+
+TaskStatus = Literal["not_started", "in_progress", "blocked", "done"]
+TASK_STATUSES = frozenset(get_args(TaskStatus))
+ProgressStatus = Literal["on_track", "at_risk", "behind", "insufficient_data"]
 
 
 class Project(TypedDict):
@@ -42,15 +45,3 @@ class FocusSession(TypedDict):
     started_at: str
     ended_at: str
     duration_seconds: int
-
-
-class ProgressAssessment(TypedDict):
-    status: Literal['on_track', 'at_risk', 'behind', 'insufficient_data']
-    reason: str
-    as_of: str
-    total_tasks: int
-    completed_tasks: int
-    percent_complete: float
-    overdue_task_ids: list[int]
-    due_soon_task_ids: list[int]
-    blocked_task_ids: list[int]

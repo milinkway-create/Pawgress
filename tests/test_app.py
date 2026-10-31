@@ -1,19 +1,15 @@
 """Click-through checks with real SQLite; model calls are explicitly stubbed offline."""
 
+import time
 from copy import deepcopy
 from datetime import date, timedelta
-from pathlib import Path
-import time
 
 import pytest
-from streamlit.testing.v1 import AppTest
 
-import agent_demo.agent as agent
+import agent
 import planner
+from tests.helpers import button, run_app
 from ui_backend import Workspace
-
-
-APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
 @pytest.fixture
@@ -22,16 +18,6 @@ def workspace(monkeypatch, tmp_path):
     monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
     monkeypatch.setenv("PAWGRESS_TIMEZONE", "America/Los_Angeles")
     return Workspace(path)
-
-
-def run_app():
-    app = AppTest.from_file(APP, default_timeout=20).run()
-    assert not app.exception
-    return app
-
-
-def button(app, label):
-    return next(item for item in app.button if item.label == label)
 
 
 def scenes(app):
@@ -170,8 +156,15 @@ def test_model_outage_preserves_goal_and_does_not_invent_a_plan(workspace, monke
 def test_generated_plan_is_reviewed_before_save(workspace, monkeypatch):
     calls = []
     due = (date.today() + timedelta(days=10)).isoformat()
-    test_plan = {"milestones": [{"title": "Prepare the launch", "due_date": due,
-                                 "tasks": [{"title": "Write the launch page", "due_date": due}]}]}
+    test_plan = {
+        "milestones": [
+            {
+                "title": "Prepare the launch",
+                "due_date": due,
+                "tasks": [{"title": "Write the launch page", "due_date": due}],
+            }
+        ]
+    }
 
     def deterministic_test_model(goal, deadline, **kwargs):
         calls.append((goal, deadline, kwargs))
@@ -204,17 +197,24 @@ def test_generated_plan_is_reviewed_before_save(workspace, monkeypatch):
     assert len(calls) == 1
 
 
-def test_chat_retry_reads_saved_data_without_duplicate_message_or_schedule_change(workspace, monkeypatch):
+def test_chat_retry_reads_saved_data_without_duplicate_message_or_schedule_change(
+    workspace, monkeypatch
+):
     calls = []
 
     def deterministic_test_agent(project_id, prompt, *, schedule_reader, **kwargs):
         snapshot = schedule_reader(project_id)
         calls.append(snapshot)
         if len(calls) == 1:
-            raise agent.AgentError("model_unavailable", "Offline test: model unavailable. Please retry.")
-        return {"answer": "Your saved task needs attention because it is blocked.",
-                "activity": [{"event": "tool_result", "data_source": snapshot["data_source"]}],
-                "model": "offline-test-stub", "elapsed_seconds": 0}
+            raise agent.AgentError(
+                "model_unavailable", "Offline test: model unavailable. Please retry."
+            )
+        return {
+            "answer": "Your saved task needs attention because it is blocked.",
+            "activity": [{"event": "tool_result", "data_source": snapshot["data_source"]}],
+            "model": "offline-test-stub",
+            "elapsed_seconds": 0,
+        }
 
     monkeypatch.setattr(agent, "ask_project_agent", deterministic_test_agent)
     app = run_app()
@@ -255,14 +255,22 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
         calls.append(kwargs)
         return response
 
-    monkeypatch.setattr(planner.ollama.Client, "chat", parent_chat)
+    monkeypatch.setattr(planner.OllamaClient, "chat", parent_chat)
     original_schema = deepcopy(planner.PLAN_SCHEMA)
     goal = "Goal: Launch an accessible portfolio for independent illustrators."
     messages = [{"role": "user", "content": goal}]
     client = planner.PlanningClient(host="http://127.0.0.1:11434")
     for _ in range(2):
-        assert client.chat(model="test-model", messages=messages, format=planner.PLAN_SCHEMA,
-                           options={"temperature": 0}, think=True) is response
+        assert (
+            client.chat(
+                model="test-model",
+                messages=messages,
+                format=planner.PLAN_SCHEMA,
+                options={"temperature": 0},
+                think=True,
+            )
+            is response
+        )
 
     assert planner.PLAN_SCHEMA == original_schema
     assert messages == [{"role": "user", "content": goal}]
@@ -286,10 +294,20 @@ def test_status_cycles_and_project_switch_keep_chat_and_focus_isolated(workspace
     ids = []
     for name in ("Alpha", "Beta"):
         project_id = workspace.save_plan(
-            f"Launch {name}", due,
-            {"milestones": [{"title": f"Prepare {name}", "due_date": due,
-                              "tasks": [{"title": f"Design {name}", "due_date": due}]}]},
-            title=name, source="example", draft_token=name,
+            f"Launch {name}",
+            due,
+            {
+                "milestones": [
+                    {
+                        "title": f"Prepare {name}",
+                        "due_date": due,
+                        "tasks": [{"title": f"Design {name}", "due_date": due}],
+                    }
+                ]
+            },
+            title=name,
+            source="example",
+            draft_token=name,
         )
         workspace.append_chat(project_id, "user", f"Private update for {name} only.")
         ids.append(project_id)

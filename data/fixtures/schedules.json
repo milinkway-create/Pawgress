@@ -7,7 +7,7 @@
       "reason": "Research is complete. Interviews and editing are scheduled after the snapshot date, with no overdue tasks.",
       "data_source": "synthetic_fixture",
       "tasks": [
-        {"task_id": "t1", "title": "Complete research", "due_date": "2026-10-14", "status": "completed"},
+        {"task_id": "t1", "title": "Complete research", "due_date": "2026-10-14", "status": "done"},
         {"task_id": "t2", "title": "Interview two classmates", "due_date": "2026-10-20", "status": "in_progress"},
         {"task_id": "t3", "title": "Edit the first cut", "due_date": "2026-10-27", "status": "not_started"}
       ]
@@ -18,7 +18,7 @@
       "reason": "Both interview tasks are unfinished and due tomorrow. Editing still needs to follow before October 22.",
       "data_source": "synthetic_fixture",
       "tasks": [
-        {"task_id": "t1", "title": "Complete research", "due_date": "2026-10-14", "status": "completed"},
+        {"task_id": "t1", "title": "Complete research", "due_date": "2026-10-14", "status": "done"},
         {"task_id": "t2", "title": "Interview classmate A", "due_date": "2026-10-16", "status": "in_progress"},
         {"task_id": "t3", "title": "Interview classmate B", "due_date": "2026-10-16", "status": "not_started"},
         {"task_id": "t4", "title": "Edit the first cut", "due_date": "2026-10-21", "status": "not_started"}
@@ -30,7 +30,7 @@
       "reason": "The interview task was due on October 13 and is still unfinished as of October 15.",
       "data_source": "synthetic_fixture",
       "tasks": [
-        {"task_id": "t1", "title": "Complete research", "due_date": "2026-10-10", "status": "completed"},
+        {"task_id": "t1", "title": "Complete research", "due_date": "2026-10-10", "status": "done"},
         {"task_id": "t2", "title": "Finish interviews", "due_date": "2026-10-13", "status": "in_progress"},
         {"task_id": "t3", "title": "Edit the first cut", "due_date": "2026-10-20", "status": "not_started"}
       ]
