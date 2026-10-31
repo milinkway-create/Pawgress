@@ -21,3 +21,7 @@ The new UI chat uses one streamed context-grounded model request; the original C
 ## Current output-limit handling
 
 A completed chat stream with `done_reason=length` now retains nonempty text as explicitly partial and offers continuation. Empty limited replies get at most one concise retry. Disconnections and incomplete plan JSON remain rejected. Regression coverage includes the exact question `what is my next step`, old repeated history, real HTTP length frames, Streamlit partial-label/save/continue, and bounded recovery. Historical reports that counted truncated-chat rejection describe the earlier behavior.
+
+## Current final-answer-only chat
+
+The model transport streams privately into a final-answer envelope validator. Raw tokens, separate reasoning fields and detected drafting do not enter the public callback. The chat only shows validated final text and hides the diagnostic expander. Invalid or reasoning-only replies may be repaired once; malformed partial envelopes are never displayed. Tests cover the supplied untagged drafting pattern, split thought tags, separate reasoning fields, callbacks, storage/history filtering and Streamlit display. Existing live latency reports predate this output boundary; no new default-model quality claim is made.

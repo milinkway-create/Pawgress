@@ -29,7 +29,7 @@ from planner import (
 from ui_backend import Workspace
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = "2026.10.31.3"
+APP_VERSION = "2026.10.31.4"
 STATUS_LABELS = {
     "not_started": "To do",
     "in_progress": "In progress",
@@ -961,7 +961,9 @@ def settings_page() -> None:
             except ModelError as error:
                 display_error(error)
         st.caption("Dog companion · current release. More companions can join later.")
-        st.caption(f"Pawgress version {APP_VERSION} · streamed chat and existing-project editor")
+        st.caption(
+            f"Pawgress version {APP_VERSION} · final-answer chat and existing-project editor"
+        )
 
 
 def chat_panel(project_id: int | None) -> None:
@@ -1004,8 +1006,6 @@ def chat_panel(project_id: int | None) -> None:
                             st.caption(
                                 "Partial answer · the model reached its output limit. Continue below if you need the rest."
                             )
-                        with st.expander("How this answer was checked"):
-                            st.json(message["activity"], expanded=False)
         prompt = None
         retry = False
         if project_id:
@@ -1068,7 +1068,7 @@ def chat_panel(project_id: int | None) -> None:
                         live_reply.markdown("".join(reply_parts) + " ▌")
                         last_render[0] = now
 
-                with st.spinner("Replying with your saved project in mind…", show_time=True):
+                with st.spinner("Preparing your answer…", show_time=True):
                     result = ask_project_agent(
                         str(project_id),
                         prompt + "\nResponse preference: " + style,
@@ -1092,6 +1092,7 @@ def chat_panel(project_id: int | None) -> None:
                         "model": result["model"],
                         "elapsed_seconds": result["elapsed_seconds"],
                         "first_token_seconds": result.get("first_token_seconds"),
+                        "first_model_text_seconds": result.get("first_model_text_seconds"),
                         "model_requests": result.get("model_requests"),
                         "metrics": result.get("metrics", {}),
                         "truncated": result.get("truncated", False),

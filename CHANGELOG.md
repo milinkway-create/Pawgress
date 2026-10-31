@@ -1,5 +1,16 @@
 # Changelog
 
+## Final-answer-only chat — 2026-10-31
+
+- Request a schema-constrained `{ "answer": "..." }` reply and explicitly exclude reasoning/drafting notes. Keep `think=False`.
+- Buffer raw model chunks until a complete final-only envelope is validated. Only the public answer reaches the UI callback and storage; the model transport can still stream privately.
+- Strip tagged reasoning, detect known untagged drafting patterns and retry malformed/reasoning-only responses once without displaying them. Incomplete envelopes are never shown as partial answers.
+- Filter old saved assistant messages for display/context without rewriting historical records; recover explicitly labelled final/proposed bullet sections where safe. New assistant writes reject reasoning-only text.
+- Remove the How this answer was checked block from chat bubbles; retain diagnostic metrics internally. Distinguish first model text from first visible answer timing.
+- Bump Settings version to 2026.10.31.4; keep existing-project editing and short bullet-style guidance.
+
+Validation: 142 tests plus 10 unittest subtests passed locally; Ruff lint/format and diff checks passed. New tests cover actual HTTP split reasoning streams, final-only callback delivery, malformed/untagged drafting retries, old-message projection and Streamlit storage/display. No new live-model accuracy or latency claim.
+
 ## Concise chat replies — 2026-10-30
 
 - Simplify the chat prompt: direct answers, usually 50–100 words, under 120 words, at most 2–3 short sections/paragraphs and preferably 3–5 brief bullets. Avoid long introductions, repetition and recap.

@@ -10,7 +10,7 @@ Planning uses a concise streamed response. The model chooses project-day ranges,
 
 Choose milestone detail before generating: **Auto**, **Low (3–5)**, **Medium (5–9)**, **High (10+)**, or **As many as useful**. The AI chooses the actual breakdown and dates within that preference. More detail can take longer; detailed plans receive more response space.
 
-Chat accepts everyday English/Chinese messages and streams a concise answer after reading fresh saved-project context in one model request. Choose a saved project and click **Edit selected project** to edit its name, goal, start/deadline and existing milestone/task details, or confirm deletion. Edits preserve completion and focus history; chat itself does not change saved records.
+Chat accepts everyday English/Chinese messages and shows only a validated final answer after reading fresh saved-project context. Raw model chunks, thinking and drafting notes are not streamed into the chat. Choose a saved project and click **Edit selected project** to edit its name, goal, start/deadline and existing milestone/task details, or confirm deletion. Edits preserve completion and focus history; chat itself does not change saved records.
 
 ## Run
 

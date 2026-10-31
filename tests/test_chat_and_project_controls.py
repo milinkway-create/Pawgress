@@ -1,5 +1,6 @@
 """Single-request chat and project lifecycle checks against real SQLite and Streamlit."""
 
+import json
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import Mock
@@ -23,7 +24,7 @@ class StreamingClient:
         self.requests.append(kwargs)
         kwargs["on_progress"]({"text": "**Next step**\n"})
         kwargs["on_progress"]({"text": "Start with a small draft."})
-        return {"content": "**Next step**\nStart with a small draft."}
+        return {"content": json.dumps({"answer": "**Next step**\nStart with a small draft."})}
 
 
 @pytest.mark.parametrize(
@@ -241,7 +242,9 @@ def test_streamlit_natural_sentence_streams_and_saves_one_reply(saved_workspace,
         calls.append(kwargs)
         kwargs["on_progress"]({"text": "**Small step**\n"})
         kwargs["on_progress"]({"text": "Write one sentence for your draft."})
-        return {"content": "**Small step**\nWrite one sentence for your draft."}
+        return {
+            "content": json.dumps({"answer": "**Small step**\nWrite one sentence for your draft."})
+        }
 
     monkeypatch.setattr(OllamaClient, "chat", chat)
     before = ws.snapshot(pid)
@@ -375,7 +378,7 @@ def test_repeated_quick_action_retries_without_duplicate_user_message(saved_work
         calls.append(kwargs)
         if len(calls) < 3:
             raise AgentError("model_unavailable", "Offline test outage")
-        return {"content": "Start with the draft"}
+        return {"content": json.dumps({"answer": "Start with the draft"})}
 
     monkeypatch.setattr(OllamaClient, "chat", chat)
     app = run_app()
@@ -425,7 +428,7 @@ def test_empty_budget_recovery_is_bounded_and_does_not_blame_user_question():
             return {"content": ""}
 
     client = AlwaysEmpty()
-    with pytest.raises(AgentError, match="model used its reply budget") as caught:
+    with pytest.raises(AgentError, match="did not produce a usable final answer") as caught:
         ask_project_agent("at-risk", "what is my next step", client=client)
     assert len(client.requests) == 2
     assert "more specific" not in str(caught.value)
@@ -457,7 +460,7 @@ def test_streamlit_limited_reply_is_visible_saved_and_can_be_continued(
             else "Write the first sentence, then review it."
         )
         kwargs["on_progress"]({"text": content})
-        return {"content": content}
+        return {"content": json.dumps({"answer": content})}
 
     monkeypatch.setattr(OllamaClient, "chat", chat)
     before = ws.snapshot(pid)

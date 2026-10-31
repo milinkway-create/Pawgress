@@ -22,6 +22,7 @@ from db import DEFAULT_DB_PATH, PawgressDB
 from model_client import DEFAULT_HOST, DEFAULT_MODEL, normalize_host
 from planner import milestone_preference, validate_plan
 from progress import assess_progress
+from public_reply import public_text
 from validation import calendar_day, required_text, utc_timestamp
 
 _UI_LOCK = RLock()
@@ -257,7 +258,16 @@ class Workspace:
     def chat_history(self, project_id: int) -> list[dict[str, Any]]:
         with self._db() as db:
             self._project(db, project_id)
-            return self._get(db, f"project:{project_id}:chat", [])
+            history = self._get(db, f"project:{project_id}:chat", [])
+            visible = []
+            for message in history:
+                if message["role"] == "assistant":
+                    clean = public_text(message["content"], allow_proposed=True)
+                    if not clean:
+                        continue
+                    message = {**message, "content": clean}
+                visible.append(message)
+            return visible
 
     def append_chat(
         self,
@@ -270,6 +280,10 @@ class Workspace:
             raise ValueError("Chat role must be user or assistant.")
         if not isinstance(content, str) or not content.strip():
             raise ValueError("Enter a message first.")
+        if role == "assistant":
+            content = public_text(content)
+            if not content:
+                raise ValueError("Only a final assistant answer can be saved.")
         message = {"role": role, "content": content.strip(), "created_at": _utc().isoformat()}
         if activity is not None:
             message["activity"] = activity
