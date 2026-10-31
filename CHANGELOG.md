@@ -1,5 +1,16 @@
 # Changelog
 
+## Faster plan generation — 2026-10-30
+
+- Replace the long planning prompt and repeated calendar dates with concise AI-selected project-day ranges and a short timing reason. Map chosen days exactly to calendar dates; retain AI-controlled milestone/task counts and unequal/overlapping ranges.
+- Bound generated replies to 1,536 tokens and keep thinking output disabled. Corrections use the original compact request plus the error instead of resending the full failed JSON.
+- Preload cold models separately, skip loading for a resident model and keep it available for 15 minutes. Add Settings → Load model now.
+- Stream generation progress with throttled UI updates. Require a final completion event before accepting content, so interrupted streams never become saved partial plans.
+- Preserve model load/generation/token metrics for measured diagnosis; add transport/warm-up/compact conversion regression tests.
+
+Validation: 92 tests plus 10 unittest subtests pass locally; lint/format checks pass. Two live small-model CPU examples returned valid plans in 14.380 seconds (including a 5.682-second preload) and 7.983 seconds (warm). Hardware/model-specific limits and raw evidence are in `evaluation/REPORT.md` and `evaluation/results/fast-plan-smoke.json`.
+
+
 ## AI-selected project scheduling — 2026-10-30
 
 - Remove the three-milestone/two-or-three-task preference. The AI chooses phase/task counts and unequal or justified overlapping date ranges from the goal and user-supplied start/deadline window.

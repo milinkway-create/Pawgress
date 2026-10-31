@@ -2,6 +2,21 @@
 
 This is a small, measured checkpoint, not a claim that Pawgress is ready for public deployment. Synthetic scenarios avoid using personal project data. The default app model is still `qwen3:4b`; new measurements here use **`qwen3:0.6b` on Linux CPU, Ollama 0.40.13, four inference threads** because of this environment's memory constraints. Re-run on the presentation machine with the default model before quoting results for that model.
 
+## Faster generation revision
+
+The new [fast-plan smoke](results/fast-plan-smoke.json) ran two synthetic goals through the actual preload, compact streaming planner, day-to-date conversion and date validator using `qwen3:0.6b`, four CPU threads and disabled CPU weight repacking. Both returned accepted schedules:
+
+| Goal | Total elapsed | First content | Model preparation | Output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Quick campaign, fewer meetings | 14.380 s | 8.446 s | 5.682 s cold preload | 136 |
+| Short job application | 7.983 s | 0.514 s | Already loaded | 173 |
+
+The same application goal took 20.165 seconds in the prior archived run, but this is a historical comparison, not a controlled speed benchmark. The default app model remains `qwen3:4b`; laptop speed needs a separate run. Streaming exposes actual progress; it does not by itself make inference faster. The smaller prompt, compact day offsets, shorter rationale and bounded output reduce generation work; preload separates cold-start wait.
+
+Accepted dates still do not establish optimal schedules: the campaign phase stayed open until the deadline despite tasks ending much earlier, and timing rationales remain superficial. The app preserves those AI choices for review rather than rewriting them with a fixed formula. Truncated/interrupted streams are rejected. Large goals may exceed the response budget and need a more concise model correction.
+
+The normal live evaluator uses the revised production planner, including a separate warm-up; `max_retries=0` continues to make single-call comparison budgets explicit. Returned metrics distinguish model load time, generated tokens and generation time. Unit tests exercise actual local HTTP streams, premature disconnects, resident/cold warm-up and day bounds.
+
 ## AI-selected scheduling revision
 
 The current planner receives a user-supplied project start/deadline, chooses its own milestone/task count and phase ranges, and explains timing in each phase's rationale. There is no three-stage preference or equal-day allocation formula. The UI's duration count is inclusive arithmetic on model-selected dates. Generated plans can be sequential or contain justified overlapping phases.

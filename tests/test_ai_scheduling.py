@@ -192,3 +192,64 @@ def test_ui_reviews_and_saves_the_user_period_and_model_chosen_ranges(tmp_path, 
         for key in ("start_date", "due_date", "rationale"):
             assert actual[key] == expected[key]
     assert not run_app().exception
+
+
+def test_compact_model_offsets_become_exact_dates_without_changing_allocation():
+    wire = {
+        "milestones": [
+            {
+                "title": "Prepare",
+                "start_day": 1,
+                "end_day": 3,
+                "why": "Clarify the deliverable.",
+                "tasks": [{"title": "Write brief", "day": 3}],
+            },
+            {
+                "title": "Build",
+                "start_day": 4,
+                "end_day": 8,
+                "why": "Most effort is production.",
+                "tasks": [
+                    {"title": "Produce draft", "day": 7},
+                    {"title": "Review draft", "day": 8},
+                ],
+            },
+            {
+                "title": "Ship",
+                "start_day": 9,
+                "end_day": 10,
+                "why": "Check and submit.",
+                "tasks": [{"title": "Submit", "day": 10}],
+            },
+        ]
+    }
+    model = ModelOutputs(wire)
+    plan = generate_plan("Ship", "2030-01-10", start_date="2030-01-01", client=model)
+    assert [(p["start_date"], p["due_date"]) for p in plan["milestones"]] == [
+        ("2030-01-01", "2030-01-03"),
+        ("2030-01-04", "2030-01-08"),
+        ("2030-01-09", "2030-01-10"),
+    ]
+    assert len(plan["milestones"][1]["tasks"]) == 2
+    schema = model.requests[0]["format"]["properties"]["milestones"]["items"]["properties"]
+    assert schema["start_day"]["maximum"] == 10
+    assert schema["tasks"]["items"]["properties"]["day"]["maximum"] == 10
+
+
+@pytest.mark.parametrize("day", [0, 11, True, 2.5])
+def test_compact_invalid_days_are_rejected_not_clamped(day):
+    raw = {
+        "milestones": [
+            {
+                "title": "Ship",
+                "start_day": 1,
+                "end_day": day,
+                "why": "Prepare and submit.",
+                "tasks": [{"title": "Submit", "day": day}],
+            }
+        ]
+    }
+    with pytest.raises(PlanValidationError, match="integer in 1..10"):
+        generate_plan(
+            "Ship", "2030-01-10", start_date="2030-01-01", client=ModelOutputs(raw), max_retries=0
+        )

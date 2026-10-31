@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import time
 from base64 import b64encode
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
@@ -254,14 +255,34 @@ def goal_form() -> None:
             else:
                 settings = preferences()
                 try:
-                    with st.spinner("Turning your goal into a practical plan…", show_time=True):
+                    with st.status("Preparing your local model…", expanded=False) as progress:
+                        last_update = [0.0]
+
+                        def report(event):
+                            now = time.monotonic()
+                            elapsed = event.get("elapsed_seconds", 0)
+                            if elapsed and now - last_update[0] < 0.4:
+                                return
+                            last_update[0] = now
+                            label = {
+                                "loading": "Loading your model…",
+                                "generating": "Creating your plan…",
+                                "repairing": "Correcting the plan…",
+                            }[event["stage"]]
+                            progress.update(
+                                label=label + (f" {elapsed:.0f}s" if elapsed else ""),
+                                state="running",
+                            )
+
                         plan = generate_plan(
                             goal.strip(),
                             deadline.isoformat(),
                             model=settings["model"],
                             client=PlanningClient(host=settings["ollama_host"], timeout=180),
                             start_date=start.isoformat(),
+                            on_progress=report,
                         )
+                        progress.update(label="Plan ready to review", state="complete")
                     st.session_state.draft = {
                         "title": title.strip() or goal.strip()[:70],
                         "goal": goal.strip(),
@@ -780,6 +801,15 @@ def settings_page() -> None:
                     )
             except (ModelError, ValueError):
                 st.error("Cannot reach Ollama. Start Ollama and check the address above.")
+        if st.button(
+            "Load model now", help="Prepare the installed model before generating a plan."
+        ):
+            try:
+                with st.spinner("Loading the selected local model…", show_time=True):
+                    AgentClient(host=prefs["ollama_host"], timeout=180).warm_up(prefs["model"])
+                st.success("Model ready. You can generate your plan now.")
+            except ModelError as error:
+                display_error(error)
         st.caption("Dog companion · current release. More companions can join later.")
 
 

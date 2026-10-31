@@ -277,16 +277,17 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
     for call in calls:
         assert call["think"] is False
         assert call["model"] == "test-model"
-        assert call["options"] == {"temperature": 0}
+        assert call["options"] == {"temperature": 0, "num_predict": 1536}
+        assert call["stream"] is True
         assert len(call["messages"]) == 2
         assert call["messages"][0]["role"] == "system"
         assert "goal-specific" in call["messages"][0]["content"]
         assert call["messages"][1] == messages[0]
         assert call["format"] is not planner.PLAN_SCHEMA
         milestone = call["format"]["properties"]["milestones"]["items"]
-        assert milestone["properties"]["due_date"]["pattern"] == r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        assert milestone["properties"]["start_day"]["type"] == "integer"
         task = milestone["properties"]["tasks"]["items"]
-        assert task["properties"]["due_date"]["pattern"] == r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        assert task["properties"]["day"]["minimum"] == 1
 
 
 def test_status_cycles_and_project_switch_keep_chat_and_focus_isolated(workspace):

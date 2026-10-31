@@ -77,3 +77,61 @@ def test_transport_failures_are_actionable_and_hide_server_body(body, status, co
 def test_invalid_hosts_rejected_before_network_request(host):
     with pytest.raises(ValueError):
         normalize_host(host)
+
+
+def test_streamed_chat_joins_complete_json_and_reports_real_progress():
+    frames = [
+        {"message": {"role": "assistant", "content": '{"milestones":'}, "done": False},
+        {"message": {"role": "assistant", "content": "[]}"}, "done": False},
+        {
+            "message": {"role": "assistant", "content": ""},
+            "done": True,
+            "done_reason": "stop",
+            "eval_count": 15,
+            "load_duration": 1000,
+        },
+    ]
+    body = b"\n".join(json.dumps(f).encode() for f in frames) + b"\n"
+    updates = []
+    with endpoint(body) as (host, requests):
+        client = OllamaClient(host=host)
+        result = client.chat(model="test", messages=[], stream=True, on_progress=updates.append)
+    assert result["content"] == '{"milestones":[]}'
+    assert requests[0]["stream"] is True
+    assert requests[0]["keep_alive"] == "15m"
+    assert updates[-1]["characters"] == len(result["content"])
+    assert client.last_metrics["eval_count"] == 15
+
+
+def test_interrupted_stream_never_becomes_an_accepted_partial_answer():
+    frame = {"message": {"role": "assistant", "content": '{"milestones":[]}'}, "done": False}
+    with (
+        endpoint(json.dumps(frame).encode() + b"\n") as (host, _),
+        pytest.raises(ModelError) as caught,
+    ):
+        OllamaClient(host=host).chat(model="test", messages=[], stream=True)
+    assert caught.value.code == "incomplete_model_response"
+
+
+def test_warm_model_skips_loading_and_cold_model_is_preloaded_separately():
+    class LoadingClient(OllamaClient):
+        def __init__(self, resident):
+            super().__init__()
+            self.resident = resident
+            self.calls = []
+
+        def request(self, path, payload=None):
+            self.calls.append((path, payload))
+            if path == "/api/ps":
+                return {"models": [{"name": "test:latest"}] if self.resident else []}
+            return {"done": True}
+
+    warm = LoadingClient(True)
+    assert warm.warm_up("test")["already_loaded"]
+    assert len(warm.calls) == 1
+    cold = LoadingClient(False)
+    assert cold.warm_up("test")["already_loaded"] is False
+    assert cold.calls[1] == (
+        "/api/generate",
+        {"model": "test", "prompt": "", "stream": False, "keep_alive": "15m"},
+    )

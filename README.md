@@ -6,6 +6,8 @@ Pawgress is a local project companion: turn a goal into an AI plan, review it be
 
 The AI chooses phase counts, start/end dates, task counts and timing explanations from the actual work and available period. Python does not split days equally or prescribe three stages. Review each phase's dates, calendar-day count and rationale before saving. If dates conflict, the model gets one correction attempt; no fallback schedule is calculated.
 
+Planning uses a concise streamed response. The model chooses project-day ranges, which the app converts exactly to calendar dates. Cold model loading is a separate step; the loaded model is kept available for 15 minutes. There is no fixed stage count or equal-day allocation.
+
 ## Run
 
 Python 3.11+ is required. From the repository root:
