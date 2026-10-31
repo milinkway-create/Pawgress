@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from db import DEFAULT_DB_PATH, PawgressDB
 from model_client import DEFAULT_HOST, DEFAULT_MODEL, normalize_host
-from planner import validate_plan
+from planner import milestone_preference, validate_plan
 from progress import assess_progress
 from validation import calendar_day, utc_timestamp
 
@@ -108,6 +108,9 @@ class Workspace:
             snapshot["project"]["plan_source"] = self._get(
                 db, f"project:{project_id}:source", "imported"
             )
+            snapshot["project"]["milestone_detail"] = self._get(
+                db, f"project:{project_id}:milestone_detail", "auto"
+            )
             return snapshot
 
     def assessment(self, project_id: int, as_of: date | str | None = None) -> dict[str, Any]:
@@ -123,7 +126,9 @@ class Workspace:
         draft_token: str = "",
         source: str = "ai",
         start_date: date | str | None = None,
+        milestone_detail: str = "auto",
     ) -> int:
+        milestone_preference(milestone_detail)
         deadline = calendar_day(deadline, "deadline").isoformat()
         start_text = (
             calendar_day(start_date, "Project start date").isoformat()
@@ -144,6 +149,9 @@ class Workspace:
                     "title": title.strip(),
                     "source": source,
                     **({"start_date": start_text} if start_text is not None else {}),
+                    **(
+                        {"milestone_detail": milestone_detail} if milestone_detail != "auto" else {}
+                    ),
                 },
                 sort_keys=True,
                 ensure_ascii=False,
@@ -165,6 +173,8 @@ class Workspace:
             if title.strip():
                 self._put(db, f"project:{project_id}:title", title.strip())
             self._put(db, f"project:{project_id}:source", source)
+            if milestone_detail != "auto":
+                self._put(db, f"project:{project_id}:milestone_detail", milestone_detail)
             if key:
                 self._put(db, key, {"project_id": project_id, "fingerprint": fingerprint})
             return project_id

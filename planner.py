@@ -52,8 +52,8 @@ PLAN_SCHEMA = {
 
 PLANNING_PROMPT = (
     "You are a practical goal-specific project planner. Return compact JSON only. "
-    "Choose milestone count, task count and unequal durations from the work and dependencies; "
-    "no fixed count or equal-day template. Use only essential tasks and brief action titles. "
+    "Choose milestone count within the requested detail preference, and choose tasks and unequal "
+    "durations from the work and dependencies; no single fixed count or equal-day template. Use only essential tasks and brief action titles. "
     "Project days are inclusive: start_day=1,end_day=3 means three days. "
     "All days must be within 1..available_days, start_day<=task.day<=end_day. "
     "Independent phases may overlap if why explains it. Finish early when possible; "
@@ -63,9 +63,68 @@ PLANNING_PROMPT = (
 )
 
 
-def _model_schema(window_days):
+MILESTONE_LEVELS = {
+    "auto": {
+        "label": "Auto · let AI decide",
+        "min": 1,
+        "max": None,
+        "tokens": 1536,
+        "instruction": "Choose the most appropriate milestone count for the goal.",
+    },
+    "low": {
+        "label": "Low · 3–5 milestones",
+        "min": 3,
+        "max": 5,
+        "tokens": 1536,
+        "instruction": "Use 3–5 broad, meaningful milestones.",
+    },
+    "medium": {
+        "label": "Medium · 5–9 milestones",
+        "min": 5,
+        "max": 9,
+        "tokens": 3072,
+        "instruction": "Use 5–9 milestones for a moderately detailed breakdown.",
+    },
+    "high": {
+        "label": "High · 10+ milestones",
+        "min": 10,
+        "max": None,
+        "tokens": 6144,
+        "instruction": "Use at least 10 distinct milestones for a detailed breakdown.",
+    },
+    "maximum": {
+        "label": "As many as useful",
+        "min": 1,
+        "max": None,
+        "tokens": 8192,
+        "instruction": "Use as many meaningful, independently checkable milestones as useful for this goal and period; avoid just a few broad phases.",
+    },
+}
+
+
+def milestone_preference(level):
+    if not isinstance(level, str) or level not in MILESTONE_LEVELS:
+        raise PlanValidationError("Choose a valid milestone detail level.")
+    return MILESTONE_LEVELS[level]
+
+
+def _check_milestone_count(plan, preference):
+    count = len(plan["milestones"])
+    if count < preference["min"] or (preference["max"] is not None and count > preference["max"]):
+        raise PlanValidationError(
+            f"The selected milestone detail is {preference['label']}, but the model returned {count}. "
+            "Revise the milestone breakdown without duplicating work or inventing filler."
+        )
+
+
+def _model_schema(window_days, milestone_detail="auto"):
     schema = deepcopy(PLAN_SCHEMA)
-    phase = schema["properties"]["milestones"]["items"]["properties"]
+    preference = milestone_preference(milestone_detail)
+    items = schema["properties"]["milestones"]
+    items["minItems"] = preference["min"]
+    if preference["max"] is not None:
+        items["maxItems"] = preference["max"]
+    phase = items["items"]["properties"]
     for key in ("start_day", "end_day"):
         phase[key]["maximum"] = window_days
     phase["tasks"]["items"]["properties"]["day"]["maximum"] = window_days
@@ -158,6 +217,7 @@ def generate_plan(
     start_date: str | None = None,
     max_retries: int = 1,
     on_progress=None,
+    milestone_detail: str = "auto",
 ) -> dict[str, Any]:
     """Let the model allocate the schedule; validate or request a model-only correction.
 
@@ -166,6 +226,7 @@ def generate_plan(
     """
     try:
         clean_goal = required_text(goal, "Goal")
+        preference = milestone_preference(milestone_detail)
         if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
             raise ValueError("max_retries must be a nonnegative integer.")
         deadline_day, start_day = planning_window(
@@ -179,6 +240,9 @@ def generate_plan(
         f"\nProject deadline: {deadline_day.isoformat()}"
         f"\nAvailable calendar days (both endpoints included): {window_days}. "
         f"available_days={window_days}; choose each start_day, end_day and task day within 1..{window_days}."
+        f"\nMilestone detail preference: {preference['instruction']} "
+        "Each milestone must be distinct and useful; no filler or duplicate work. "
+        "Choose unequal or overlapping time allocations from the work, not equal-day templates."
     )
     active_client = client if client is not None else PlanningClient()
     if isinstance(active_client, PlanningClient):
@@ -191,8 +255,8 @@ def generate_plan(
         response = active_client.chat(
             model=model,
             messages=messages,
-            format=_model_schema(window_days),
-            options={"temperature": 0},
+            format=_model_schema(window_days, milestone_detail),
+            options={"temperature": 0, "num_predict": preference["tokens"]},
         )
         content = None
         try:
@@ -203,12 +267,14 @@ def generate_plan(
                     "The response hit its output budget; use shorter titles/reasons and only essential tasks."
                 )
             parsed = _calendar_model_plan(json.loads(content), start_day, window_days)
-            return validate_plan(
+            plan = validate_plan(
                 parsed,
                 deadline_day.isoformat(),
                 start_date=start_day.isoformat(),
                 require_schedule=True,
             )
+            _check_milestone_count(plan, preference)
+            return plan
         except (AttributeError, KeyError, TypeError, json.JSONDecodeError) as exc:
             error = PlanValidationError("Ollama did not return valid plan JSON.")
             error.__cause__ = exc

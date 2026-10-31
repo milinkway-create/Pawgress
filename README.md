@@ -8,6 +8,8 @@ The AI chooses phase counts, start/end dates, task counts and timing explanation
 
 Planning uses a concise streamed response. The model chooses project-day ranges, which the app converts exactly to calendar dates. Cold model loading is a separate step; the loaded model is kept available for 15 minutes. There is no fixed stage count or equal-day allocation.
 
+Choose milestone detail before generating: **Auto**, **Low (3–5)**, **Medium (5–9)**, **High (10+)**, or **As many as useful**. The AI chooses the actual breakdown and dates within that preference. More detail can take longer; detailed plans receive more response space.
+
 ## Run
 
 Python 3.11+ is required. From the repository root:

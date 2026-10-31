@@ -253,3 +253,94 @@ def test_compact_invalid_days_are_rejected_not_clamped(day):
         generate_plan(
             "Ship", "2030-01-10", start_date="2030-01-01", client=ModelOutputs(raw), max_retries=0
         )
+
+
+@pytest.mark.parametrize(
+    "level,count,lower,upper,tokens",
+    [
+        ("auto", 2, 1, None, 1536),
+        ("low", 3, 3, 5, 1536),
+        ("low", 5, 3, 5, 1536),
+        ("medium", 5, 5, 9, 3072),
+        ("medium", 9, 5, 9, 3072),
+        ("high", 10, 10, None, 6144),
+        ("high", 14, 10, None, 6144),
+        ("maximum", 14, 1, None, 8192),
+    ],
+)
+def test_selected_detail_controls_count_bounds_and_output_room(level, count, lower, upper, tokens):
+    from planner import PLAN_SCHEMA
+
+    raw = allocated_plan([1] * count, date(2030, 1, 1))
+    model = ModelOutputs(raw)
+    result = generate_plan(
+        "Deliver a detailed project",
+        "2030-01-20",
+        start_date="2030-01-01",
+        milestone_detail=level,
+        client=model,
+    )
+    assert len(result["milestones"]) == count
+    schema = model.requests[0]["format"]["properties"]["milestones"]
+    assert schema["minItems"] == lower
+    assert schema.get("maxItems") == upper
+    assert model.requests[0]["options"]["num_predict"] == tokens
+    assert PLAN_SCHEMA["properties"]["milestones"]["minItems"] == 1
+    assert "maxItems" not in PLAN_SCHEMA["properties"]["milestones"]
+    assert [p["due_date"] for p in result["milestones"]] == [
+        p["due_date"] for p in raw["milestones"]
+    ]
+
+
+def test_detail_count_mismatch_is_corrected_by_the_ai_not_padded_by_python():
+    model = ModelOutputs(
+        allocated_plan([1, 1], date(2030, 1, 1)), allocated_plan([1, 2, 1, 3], date(2030, 1, 1))
+    )
+    result = generate_plan(
+        "Ship", "2030-01-20", start_date="2030-01-01", milestone_detail="low", client=model
+    )
+    assert len(model.requests) == 2
+    assert "model returned 2" in model.requests[1]["messages"][0]["content"]
+    assert len(result["milestones"]) == 4
+    assert result["milestones"][-1]["due_date"] == "2030-01-07"
+
+
+def test_unknown_detail_rejected_before_model_call():
+    model = ModelOutputs()
+    with pytest.raises(PlanValidationError, match="valid milestone detail"):
+        generate_plan(
+            "Ship", "2030-01-20", start_date="2030-01-01", milestone_detail="unknown", client=model
+        )
+    assert model.requests == []
+
+
+def test_detail_selection_reaches_model_and_survives_approval_and_restart(tmp_path, monkeypatch):
+    import planner
+
+    path = tmp_path / "detail.sqlite3"
+    monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
+    start = date.today() + timedelta(days=2)
+    raw = allocated_plan([1, 2, 1, 1, 2, 1], start)
+
+    def model_plan(goal, due, **kwargs):
+        assert kwargs["milestone_detail"] == "medium"
+        return validate_plan(raw, due, start_date=kwargs["start_date"], require_schedule=True)
+
+    monkeypatch.setattr(planner, "generate_plan", model_plan)
+    app = run_app()
+    button(app, "New project").click().run()
+    app.text_area(key="goal_text").set_value("Prepare a campaign with distinct deliverables.")
+    app.selectbox(key="goal_milestone_detail").select("medium")
+    app.date_input(key="goal_start").set_value(start)
+    app.date_input(key="goal_deadline").set_value(start + timedelta(days=12))
+    button(app, "Generate plan").click().run()
+    assert not app.exception
+    assert app.session_state.draft["milestone_detail"] == "medium"
+    assert any("Medium" in c.value and "6 generated" in c.value for c in app.caption)
+    app.checkbox[0].check()
+    button(app, "Save plan").click().run()
+    assert not app.exception
+    ws = Workspace(path)
+    pid = ws.list_projects()[0]["id"]
+    assert Workspace(path).snapshot(pid)["project"]["milestone_detail"] == "medium"
+    assert len(ws.snapshot(pid)["milestones"]) == 6
