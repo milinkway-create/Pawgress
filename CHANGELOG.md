@@ -1,5 +1,17 @@
 # Changelog
 
+## AI-selected project scheduling — 2026-10-30
+
+- Remove the three-milestone/two-or-three-task preference. The AI chooses phase/task counts and unequal or justified overlapping date ranges from the goal and user-supplied start/deadline window.
+- Require each generated milestone's start date, end date and timing rationale. Review and saved timeline show those dates, inclusive calendar-day counts and reasons. Duration display is arithmetic on model-selected dates, not an allocation algorithm.
+- Add one model-only correction attempt for invalid JSON/date relationships. Python does not clamp, equalize or redistribute dates, and never substitutes a canned plan.
+- Preserve scheduling fields and the project start date through review, persistence and restart. Add nullable SQLite fields with an idempotent migration; old records stay intact and do not receive invented timing data.
+- Include conflicting dates in task consistency errors; retain task-within-phase/project-window checks. Allow same-day projects and rationalized overlap without fixing a stage count or duration.
+- Add scheduling, correction, migration and interactive review regression tests. Let the existing evaluator accept a custom project window; baseline comparisons explicitly disable correction retries.
+
+
+Validation: 84 tests plus 10 unittest subtests pass locally on Python 3.12; lint/format checks pass. The new small-model smoke accepted 1/3 plans; rejected/time-out plans and an agent protocol failure are retained rather than counted as successes. New live results and quality limits are recorded in `evaluation/results/adaptive-scheduling-smoke.json` and `evaluation/REPORT.md`.
+
 ## Repository simplification — 2026-10-30
 
 - Replace two Ollama transports with `model_client.py`; remove the unused Python Ollama SDK dependency. Planning, chat, connection checks, CLI and evaluation use one client/error contract.

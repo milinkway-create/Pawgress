@@ -1,8 +1,8 @@
 """Thin, persistent UI adapter over the team's planner, database, and progress.
 
-Only ``pawgress_ui_state`` is added to SQLite. It holds UI preferences, draft
+The adapter owns the ``pawgress_ui_state`` metadata table. It holds UI preferences, draft
 receipts, reward claims, conversation history, and the active focus timer; the
-team's project/task/focus tables remain authoritative and unchanged.
+team's project/task/focus tables remain authoritative.
 """
 
 from __future__ import annotations
@@ -122,9 +122,15 @@ class Workspace:
         title: str = "",
         draft_token: str = "",
         source: str = "ai",
+        start_date: date | str | None = None,
     ) -> int:
         deadline = calendar_day(deadline, "deadline").isoformat()
-        clean = validate_plan(plan, deadline)
+        start_text = (
+            calendar_day(start_date, "Project start date").isoformat()
+            if start_date is not None
+            else None
+        )
+        clean = validate_plan(plan, deadline, start_date=start_text)
         if not isinstance(title, str) or not isinstance(draft_token, str):
             raise ValueError("Project title and draft token must be text.")
         if source not in {"ai", "example", "imported"}:
@@ -137,6 +143,7 @@ class Workspace:
                     "plan": clean,
                     "title": title.strip(),
                     "source": source,
+                    **({"start_date": start_text} if start_text is not None else {}),
                 },
                 sort_keys=True,
                 ensure_ascii=False,
@@ -152,7 +159,9 @@ class Workspace:
                     )
                 self._project(db, receipt["project_id"])
                 return receipt["project_id"]
-            project_id = db.create_project_with_plan(goal, deadline, clean["milestones"])
+            project_id = db.create_project_with_plan(
+                goal, deadline, clean["milestones"], start_date=start_text
+            )
             if title.strip():
                 self._put(db, f"project:{project_id}:title", title.strip())
             self._put(db, f"project:{project_id}:source", source)

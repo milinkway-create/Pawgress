@@ -60,7 +60,12 @@ def planning_window(deadline: Any, start_date: Any = None) -> tuple[date, date |
 
 
 def prepare_milestones(
-    milestones: Any, deadline: Any, *, start_date: Any = None, reset_status: bool = False
+    milestones: Any,
+    deadline: Any,
+    *,
+    start_date: Any = None,
+    reset_status: bool = False,
+    require_schedule: bool = False,
 ) -> list[dict[str, Any]]:
     """Validate once with the same rules at each boundary.
 
@@ -83,6 +88,18 @@ def prepare_milestones(
             raise ValueError(f"Milestone '{title}' is after the project deadline.")
         if start is not None and due < start:
             raise ValueError(f"Milestone '{title}' is already past due (before the start date).")
+        phase_start = None
+        if require_schedule or milestone.get("start_date") is not None:
+            phase_start = calendar_day(
+                milestone.get("start_date"), f"Milestone '{title}' start_date"
+            )
+            if phase_start > due:
+                raise ValueError(f"Milestone '{title}' starts after it ends.")
+            if start is not None and phase_start < start:
+                raise ValueError(f"Milestone '{title}' starts before the project start date.")
+        rationale = milestone.get("rationale")
+        if require_schedule or rationale is not None:
+            rationale = required_text(rationale, f"Milestone '{title}' timing rationale")
         raw_tasks = milestone.get("tasks")
         if (
             not isinstance(raw_tasks, Sequence)
@@ -96,7 +113,13 @@ def prepare_milestones(
             task_title = required_text(task.get("title"), f"Task {task_index} title")
             task_due = calendar_day(task.get("due_date"), f"Task '{task_title}' due_date")
             if task_due > due:
-                raise ValueError(f"Task '{task_title}' is after its milestone.")
+                raise ValueError(
+                    f"Task '{task_title}' is after its milestone (task {task_due}, milestone ends {due})."
+                )
+            if phase_start is not None and task_due < phase_start:
+                raise ValueError(
+                    f"Task '{task_title}' is before its milestone starts (task {task_due}, milestone starts {phase_start})."
+                )
             if start is not None and task_due < start:
                 raise ValueError(
                     f"Task '{task_title}' is already past due (before the start date)."
@@ -112,5 +135,10 @@ def prepare_milestones(
                     raise ValueError("Task estimated_minutes must be a positive integer")
                 item["estimated_minutes"] = estimate
             tasks.append(item)
-        clean.append({"title": title, "due_date": due.isoformat(), "tasks": tasks})
+        phase = {"title": title, "due_date": due.isoformat(), "tasks": tasks}
+        if phase_start is not None:
+            phase["start_date"] = phase_start.isoformat()
+        if rationale is not None:
+            phase["rationale"] = rationale
+        clean.append(phase)
     return clean

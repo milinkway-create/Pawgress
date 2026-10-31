@@ -99,17 +99,18 @@ def rule_evaluation():
     }
 
 
-def plan_metrics(plan):
+def plan_metrics(plan, *, start_date=START, deadline=DEADLINE):
     result = {
         "json_object": isinstance(plan, dict),
         "valid_dates_and_hierarchy": False,
         "no_past_dates": False,
+        "explicit_schedule_and_rationale": False,
         "nonplaceholder_titles": False,
     }
     try:
-        clean = validate_plan(plan, DEADLINE)
+        clean = validate_plan(plan, deadline)
         result["valid_dates_and_hierarchy"] = True
-        validate_plan(plan, DEADLINE, start_date=START)
+        validate_plan(plan, deadline, start_date=start_date)
         result["no_past_dates"] = True
         titles = [m["title"] for m in clean["milestones"]] + [
             t["title"] for m in clean["milestones"] for t in m["tasks"]
@@ -117,12 +118,14 @@ def plan_metrics(plan):
         result["nonplaceholder_titles"] = not any(
             re.fullmatch(r"(task|milestone|step|任务|阶段)\s*\d+", title, re.I) for title in titles
         )
+        validate_plan(plan, deadline, start_date=start_date, require_schedule=True)
+        result["explicit_schedule_and_rationale"] = True
     except ValueError:
         pass
     return result
 
 
-def live_evaluation(model, host, timeout, cases=6):
+def live_evaluation(model, host, timeout, cases=6, *, start_date=START, deadline=DEADLINE):
     # Same model, inputs, dates, temperature and non-thinking mode in both arms.
     # Baseline gets a plain instruction; engineered arm uses the actual app pipeline.
     client = PlanningClient(host=host, timeout=timeout, num_thread=4)
@@ -143,7 +146,7 @@ def live_evaluation(model, host, timeout, cases=6):
                         messages=[
                             {
                                 "role": "user",
-                                "content": f"Create a project plan as JSON with milestones (title, due_date, tasks), each task with title and due_date. Today: {START}. Deadline: {DEADLINE}. Goal: {goal}",
+                                "content": f"Create a project plan as JSON with milestones (title, start_date, due_date, rationale, tasks), each task with title and due_date. Choose the phase count and durations. Project start: {start_date}. Deadline: {deadline}. Goal: {goal}",
                             }
                         ],
                     )
@@ -151,14 +154,19 @@ def live_evaluation(model, host, timeout, cases=6):
                     plan = json.loads(row["raw_output"])
                 else:
                     plan = generate_plan(
-                        goal, DEADLINE, model=model, client=client, start_date=START
+                        goal,
+                        deadline,
+                        model=model,
+                        client=client,
+                        start_date=start_date,
+                        max_retries=0,
                     )
                 row["plan"] = plan
-                row["metrics"] = plan_metrics(plan)
+                row["metrics"] = plan_metrics(plan, start_date=start_date, deadline=deadline)
             except Exception as exc:
                 row["error_type"] = type(exc).__name__
                 row["error_message"] = str(exc)
-                row["metrics"] = plan_metrics(None)
+                row["metrics"] = plan_metrics(None, start_date=start_date, deadline=deadline)
             row["elapsed_seconds"] = round(time.monotonic() - started, 3)
             rows.append(row)
             print(f"Planning {i + 1}/{len(GOALS[:cases])} {arm}: {row['metrics']}", flush=True)
@@ -198,12 +206,17 @@ def live_evaluation(model, host, timeout, cases=6):
     e2e = {"skipped": "No accepted plan available."}
     if accepted is not None:
         try:
-            e2e = verify_plan(accepted, deadline=DEADLINE, as_of=START, client=runtime, model=model)
+            e2e = verify_plan(
+                accepted, deadline=deadline, as_of=start_date, client=runtime, model=model
+            )
         except Exception as exc:
             e2e = {"all_passed": False, "error_type": type(exc).__name__, "error_message": str(exc)}
     return {
         "model": model,
         "planning_n_per_arm": cases,
+        "project_start_date": start_date,
+        "project_deadline": deadline,
+        "production_retries_disabled_for_comparison": True,
         "num_thread": 4,
         "runtime": metadata,
         "planning_summary": summary,
@@ -227,6 +240,8 @@ def main():
     parser.add_argument("--host", default="http://127.0.0.1:11434")
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--cases", type=int, choices=range(1, 7), default=6)
+    parser.add_argument("--start-date", default=START)
+    parser.add_argument("--deadline", default=DEADLINE)
     parser.add_argument("--output", default="evaluation/results/latest.json")
     args = parser.parse_args()
     report = {
@@ -237,7 +252,14 @@ def main():
         "live": None,
     }
     if args.live:
-        report["live"] = live_evaluation(args.model, args.host, args.timeout, args.cases)
+        report["live"] = live_evaluation(
+            args.model,
+            args.host,
+            args.timeout,
+            args.cases,
+            start_date=args.start_date,
+            deadline=args.deadline,
+        )
     path = Path(args.output)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

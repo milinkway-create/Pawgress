@@ -1,0 +1,194 @@
+"""Model-selected phase counts/ranges survive generation, review and persistence."""
+
+import json
+import sqlite3
+from copy import deepcopy
+from datetime import date, timedelta
+
+import pytest
+
+from planner import PlanValidationError, generate_plan, validate_plan
+from tests.helpers import button, run_app
+from ui_backend import Workspace
+
+
+def allocated_plan(lengths, start):
+    phases = []
+    current = start
+    for index, days in enumerate(lengths):
+        end = current + timedelta(days=days - 1)
+        phases.append(
+            {
+                "title": f"Deliverable {index + 1}",
+                "start_date": current.isoformat(),
+                "due_date": end.isoformat(),
+                "rationale": f"This deliverable needs {days} days for its specific work and review.",
+                "tasks": [
+                    {"title": f"Produce deliverable {index + 1}", "due_date": end.isoformat()}
+                ],
+            }
+        )
+        current = end + timedelta(days=1)
+    return {"milestones": phases}
+
+
+class ModelOutputs:
+    def __init__(self, *plans):
+        self.plans = list(plans)
+        self.requests = []
+
+    def chat(self, **kwargs):
+        self.requests.append(deepcopy(kwargs))
+        return {"role": "assistant", "content": json.dumps(self.plans.pop(0))}
+
+
+@pytest.mark.parametrize("lengths", [[3, 2, 1, 4], [5, 3, 2], [1, 9], [10]])
+def test_model_choices_are_preserved_without_count_or_duration_template(lengths):
+    start = date(2030, 1, 1)
+    raw = allocated_plan(lengths, start)
+    original = deepcopy(raw)
+    model = ModelOutputs(raw)
+    plan = generate_plan(
+        "Ship the project", "2030-01-10", start_date=start.isoformat(), client=model
+    )
+    assert len(model.requests) == 1
+    assert (
+        "Available calendar days (both endpoints included): 10"
+        in model.requests[0]["messages"][0]["content"]
+    )
+    assert len(plan["milestones"]) == len(lengths)
+    for expected, actual in zip(raw["milestones"], plan["milestones"]):
+        assert actual["start_date"] == expected["start_date"]
+        assert actual["due_date"] == expected["due_date"]
+        assert actual["rationale"] == expected["rationale"]
+    assert raw == original
+
+
+@pytest.mark.parametrize("lengths", [[3, 2, 1, 5], [5, 3, 2, 1]])
+def test_justified_overlap_is_not_rescaled_to_equal_or_sequential_days(lengths):
+    plan = allocated_plan(lengths, date(2030, 1, 1))
+    last = plan["milestones"][-1]
+    last["start_date"] = (date(2030, 1, 10) - timedelta(days=lengths[-1] - 1)).isoformat()
+    last["due_date"] = "2030-01-10"
+    last["tasks"][0]["due_date"] = last["due_date"]
+    last["rationale"] = "Independent production overlaps the final review day."
+    model = ModelOutputs(plan)
+    result = generate_plan(
+        "Ship overlapping workstreams", "2030-01-10", start_date="2030-01-01", client=model
+    )
+    assert [(p["start_date"], p["due_date"]) for p in result["milestones"]] == [
+        (p["start_date"], p["due_date"]) for p in plan["milestones"]
+    ]
+
+
+def test_inconsistent_dates_are_corrected_by_a_second_model_output_not_python():
+    bad = allocated_plan([3, 2, 1, 4], date(2030, 1, 1))
+    bad["milestones"][0]["tasks"][0]["due_date"] = "2030-01-04"
+    corrected = allocated_plan([6, 4], date(2030, 1, 1))
+    model = ModelOutputs(bad, corrected)
+    result = generate_plan("Ship", "2030-01-10", start_date="2030-01-01", client=model)
+    assert len(model.requests) == 2
+    correction = model.requests[1]["messages"][-1]["content"]
+    assert "after its milestone" in correction
+    assert "2030-01-04" in correction and "2030-01-03" in correction
+    assert [p["due_date"] for p in result["milestones"]] == ["2030-01-06", "2030-01-10"]
+    assert len(result["milestones"]) == 2
+
+
+def test_repeated_invalid_output_stops_without_inventing_a_schedule():
+    bad = allocated_plan([11], date(2030, 1, 1))
+    model = ModelOutputs(bad, bad)
+    with pytest.raises(PlanValidationError, match="after 2 attempt"):
+        generate_plan("Ship", "2030-01-10", start_date="2030-01-01", client=model)
+    assert len(model.requests) == 2
+
+
+@pytest.mark.parametrize(
+    "change", ["missing_start", "missing_reason", "task_before_phase", "reversed_range"]
+)
+def test_timing_contract_checks_consistency_without_allocating_days(change):
+    raw = allocated_plan([5, 5], date(2030, 1, 1))
+    phase = raw["milestones"][1]
+    if change == "missing_start":
+        phase.pop("start_date")
+    elif change == "missing_reason":
+        phase.pop("rationale")
+    elif change == "task_before_phase":
+        phase["tasks"][0]["due_date"] = "2030-01-05"
+    else:
+        phase["start_date"] = "2030-01-11"
+    with pytest.raises(PlanValidationError):
+        validate_plan(raw, "2030-01-10", start_date="2030-01-01", require_schedule=True)
+
+
+def test_existing_database_is_upgraded_without_fabricating_legacy_ranges(tmp_path):
+    path = tmp_path / "legacy.sqlite3"
+    workspace = Workspace(path)
+    due = (date.today() + timedelta(days=15)).isoformat()
+    legacy_plan = {
+        "milestones": [
+            {
+                "title": "Legacy stage",
+                "due_date": due,
+                "tasks": [{"title": "Work", "due_date": due}],
+            }
+        ]
+    }
+    pid = workspace.save_plan("Legacy", due, legacy_plan, draft_token="legacy-existing")
+    before = workspace.snapshot(pid)
+    with sqlite3.connect(path) as connection:
+        connection.execute("ALTER TABLE projects DROP COLUMN start_date")
+        connection.execute("ALTER TABLE milestones DROP COLUMN start_date")
+        connection.execute("ALTER TABLE milestones DROP COLUMN rationale")
+    for _ in range(2):
+        saved = Workspace(path).snapshot(pid)
+        assert saved["project"]["id"] == pid
+        assert saved["project"]["start_date"] is None
+        assert saved["milestones"][0]["start_date"] is None
+        assert saved["milestones"][0]["rationale"] is None
+        assert saved["tasks"] == before["tasks"]
+        assert (
+            Workspace(path).save_plan("Legacy", due, legacy_plan, draft_token="legacy-existing")
+            == pid
+        )
+        assert len(Workspace(path).list_projects()) == 1
+
+
+def test_ui_reviews_and_saves_the_user_period_and_model_chosen_ranges(tmp_path, monkeypatch):
+    import planner
+
+    path = tmp_path / "adaptive.sqlite3"
+    monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
+    start = date.today() + timedelta(days=5)
+    deadline = start + timedelta(days=9)
+    raw = allocated_plan([3, 2, 1, 4], start)
+    calls = []
+
+    def model_plan(goal, due, **kwargs):
+        calls.append(kwargs)
+        assert kwargs["start_date"] == start.isoformat()
+        assert due == deadline.isoformat()
+        return validate_plan(raw, due, start_date=kwargs["start_date"], require_schedule=True)
+
+    monkeypatch.setattr(planner, "generate_plan", model_plan)
+    app = run_app()
+    button(app, "New project").click().run()
+    app.text_area(key="goal_text").set_value("Build a project with dependent workstreams.")
+    app.date_input(key="goal_start").set_value(start)
+    app.date_input(key="goal_deadline").set_value(deadline)
+    button(app, "Generate plan").click().run()
+    assert not app.exception
+    assert len(calls) == 1
+    assert any("3 calendar day(s)" in c.value for c in app.caption)
+    app.checkbox[0].check()
+    button(app, "Save plan").click().run()
+    assert not app.exception
+    ws = Workspace(path)
+    pid = ws.list_projects()[0]["id"]
+    saved = ws.snapshot(pid)
+    assert saved["project"]["start_date"] == start.isoformat()
+    assert len(saved["milestones"]) == 4
+    for actual, expected in zip(saved["milestones"], raw["milestones"]):
+        for key in ("start_date", "due_date", "rationale"):
+            assert actual[key] == expected[key]
+    assert not run_app().exception

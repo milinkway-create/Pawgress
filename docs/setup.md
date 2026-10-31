@@ -8,7 +8,7 @@
 git clone https://github.com/milinkway-create/Pawgress.git
 cd Pawgress
 # PR 合并前查看本轮修改：
-git switch codex/week9-demo
+git switch codex/ai-project-scheduling
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -37,8 +37,12 @@ macOS/Linux 也可用唯一的模型启动脚本 `sh scripts/start_model.sh`。�
 
 1. 无模型时点击 **Explore with an example**，审核并勾选确认后 **Save plan**。
 2. 更新任务状态、开始/结束专注、重启应用，确认保存成功。结束专注只保存时长；完成任务需另外确认。
-3. 模型启动后输入自己的目标并生成、审核、保存；把一项任务改成 Blocked，再问 Chat 当前进度并查看工具证据。
+3. 模型启动后输入目标、项目开始日和截止日。AI 自行决定阶段数量与各阶段起止日，审核页会显示天数与分配理由。审核、保存；把一项任务改成 Blocked，再问 Chat 当前进度并查看工具证据。
 4. 开发测试与模型评估命令统一见 [README](../README.md)；课堂展示见 [Week 9 指南](week9-demo.md)。
+
+AI 不固定拆成三阶段，也不把工期平均分配。显示的阶段天数按 AI 选择的起止日计算，包含首尾日期；独立阶段可由 AI 判断并解释重叠。日期冲突时 AI 自动修正一次；仍无效则显示错误，不由代码另造时间表。
+
+旧数据库自动新增可空字段，不会重建或删除已有项目；旧计划未记录的开始日期和理由不会被编造。
 
 ## 配置与数据
 

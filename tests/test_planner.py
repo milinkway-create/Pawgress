@@ -27,11 +27,17 @@ def test_task_after_milestone_is_rejected():
 class FakeOllama:
     def chat(self, **kwargs):
         assert kwargs["format"]["required"] == ["milestones"]
-        return {"message": {"content": json.dumps(load_fixture("on_track_plan.json")["plan"])}}
+        plan = load_fixture("on_track_plan.json")["plan"]
+        for phase in plan["milestones"]:
+            phase["start_date"] = "2026-11-01"
+            phase["rationale"] = "Allow time for research and review."
+        return {"message": {"content": json.dumps(plan)}}
 
 
 def test_generate_plan_uses_model_output_and_validates_it():
-    plan = generate_plan("Complete a class documentary", "2026-11-30", client=FakeOllama())
+    plan = generate_plan(
+        "Complete a class documentary", "2026-11-30", client=FakeOllama(), start_date="2026-11-01"
+    )
     assert plan["milestones"][1]["title"] == "Submit final video"
 
 

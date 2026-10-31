@@ -11,7 +11,14 @@ def verify_plan(plan, *, deadline, as_of, client, model):
     """Reuse the current run's accepted plan and client; never touch user data."""
     with TemporaryDirectory() as folder:
         ws = Workspace(Path(folder) / "e2e.sqlite3")
-        pid = ws.save_plan("Live evaluated project", deadline, plan, draft_token="e2e", source="ai")
+        pid = ws.save_plan(
+            "Live evaluated project",
+            deadline,
+            plan,
+            draft_token="e2e",
+            source="ai",
+            start_date=as_of,
+        )
         tid = ws.snapshot(pid)["tasks"][0]["id"]
         ws.update_task(pid, tid, "blocked")
         before = ws.snapshot(pid)
@@ -34,6 +41,11 @@ def verify_plan(plan, *, deadline, as_of, client, model):
                 for t in schedule.get("tasks", [])
             ),
             "project_unchanged_after_chat": before == ws.snapshot(pid),
+            "model_timing_preserved": all(
+                actual.get(key) == expected.get(key)
+                for actual, expected in zip(before["milestones"], plan["milestones"])
+                for key in ("start_date", "due_date", "rationale")
+            ),
         }
         return {
             "checks": checks,

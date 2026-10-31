@@ -2,6 +2,16 @@
 
 This is a small, measured checkpoint, not a claim that Pawgress is ready for public deployment. Synthetic scenarios avoid using personal project data. The default app model is still `qwen3:4b`; new measurements here use **`qwen3:0.6b` on Linux CPU, Ollama 0.40.13, four inference threads** because of this environment's memory constraints. Re-run on the presentation machine with the default model before quoting results for that model.
 
+## AI-selected scheduling revision
+
+The current planner receives a user-supplied project start/deadline, chooses its own milestone/task count and phase ranges, and explains timing in each phase's rationale. There is no three-stage preference or equal-day allocation formula. The UI's duration count is inclusive arithmetic on model-selected dates. Generated plans can be sequential or contain justified overlapping phases.
+
+The app permits one AI-only correction after invalid output; Python does not redistribute or clamp dates. The single-call baseline comparison uses `max_retries=0` so an engineered arm does not silently receive a larger request budget. Window-specific runs can use `--start-date 2030-01-01 --deadline 2030-01-10`. Earlier benchmark evidence below predates the new scheduling prompt/schema and does not certify this revision.
+
+New synthetic production-path smoke evidence is in [adaptive-scheduling-smoke.json](results/adaptive-scheduling-smoke.json). It records actual phase counts, per-phase day counts, timing explanations, returned model text, request counts, hardware settings and limitations. Automated regression tests verify that different model-selected counts, unequal splits and overlapping ranges survive validation and saving unchanged. None of these checks establishes that the model has found an optimal plan.
+
+The completed new smoke used `qwen3:0.6b`, three synthetic 10-day goals, at most one AI correction, a 90-second socket timeout and four CPU threads with weight repacking disabled. It accepted **1/3** plans: a two-phase cover-letter plan with 5 and 6 calendar days and a one-day overlap. The group plan remained out of bounds after correction; the dashboard case timed out. The real SQLite/agent check failed the model's mandatory tool-call gate, so this run does not certify the complete live flow. The accepted plan also miscounts days in its prose rationale and may overallocate simple work. These failures remain in the raw report. The app uses a 180-second request timeout and the default `qwen3:4b`; neither difference is evidence that the default model will pass without a fresh check.
+
 ## Cleanup connection check
 
 After consolidation, a fresh [cleanup smoke run](results/cleanup-smoke.json) used the shared HTTP client and canonical task states. One engineered plan was accepted (1/1), the plain-prompt baseline failed ingestion (0/1), all three agent tool scenarios succeeded, and all five real SQLite checks passed. Mean planning times were 12.589 s (engineered) and 7.799 s (baseline). This verifies the connected path on the small model; it is not a broad quality comparison. The earlier three-goal benchmark below is preserved as historical evidence.

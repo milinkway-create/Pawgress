@@ -17,13 +17,21 @@ The runtime has one path from UI to persistence and one Ollama transport. There 
 
 `schemas.py` defines SQLite row types and the canonical task states: `not_started`, `in_progress`, `blocked`, `done`. The agent and synthetic fixtures use these same states; there is no `done`/`completed` translation. Integer database IDs become strings only at the tool boundary.
 
-- Project: `id`, `goal`, `deadline`, `created_at`.
-- Milestone: `id`, `project_id`, `title`, `due_date`, `position`.
+- Project: `id`, `goal`, `deadline`, nullable `start_date`, `created_at`.
+- Milestone: `id`, `project_id`, `title`, `due_date`, nullable `start_date` and `rationale`, `position`.
 - Task: project/milestone IDs, title/date/status, position, optional `estimated_minutes`, optional `completed_at`.
 - Focus session: project/task IDs, UTC `started_at`, UTC `ended_at`, positive `duration_seconds`.
-- Generated plan: `{"milestones": [{"title", "due_date", "tasks": [{"title", "due_date"}]}]}`.
+- Generated plan: `{"milestones": [{"title", "start_date", "due_date", "rationale", "tasks": [{"title", "due_date"}]}]}`.
 
-Validation happens at model and persistence boundaries using the **same implementation**, rather than trusting one caller. Model completion claims reset to `not_started`; direct database creation rejects non-new states. Estimates are preserved. Dates use canonical YYYY-MM-DD, task ≤ milestone ≤ project deadline, with optional start-date bounds. DB creation disallows past dates unless explicitly loading historical fixtures.
+Validation happens at model and persistence boundaries using the **same implementation**, rather than trusting one caller. Model completion claims reset to `not_started`; direct database creation rejects non-new states. Estimates are preserved. Dates use canonical YYYY-MM-DD; project start ≤ milestone start ≤ task due ≤ milestone due ≤ project deadline. Older records without phase start dates keep their original deadline-only validation. DB creation disallows past dates unless explicitly loading historical fixtures.
+
+## AI-selected scheduling
+
+The user supplies the goal and project start/deadline. The model chooses how many milestones/tasks are useful and each phase's date range and timing rationale. There is no preferred three-stage count, equal-day split or programmed allocation formula. Independent phases may overlap; the rationale should explain why. A displayed duration is only inclusive date arithmetic on the AI's choices, not a Python scheduling decision. For example, four phases totalling 11 phase-days can fit a 10-day window with a justified one-day overlap.
+
+Generation requires explicit ranges and explanations. If parsing/consistency validation fails, the actual failed output and error are sent back to the model for one correction. Python never clamps or redistributes dates. Persistent invalid output is rejected without saving. Model calls use a 180-second request timeout in the app; one correction can mean two calls. The single-call baseline evaluator disables correction retries to keep the comparison budget explicit.
+
+SQLite adds nullable project/phase start dates and phase rationale columns on opening an older database. Rows, IDs and receipts are preserved; missing historical dates/reasons stay null. The migration is idempotent. New ranges/reasons survive draft approval and reopening the workspace.
 
 ## Transactions and UI metadata
 
