@@ -68,6 +68,8 @@ def main():
             print("AGENT ACTIVITY")
             print(json.dumps(result["activity"], ensure_ascii=False, indent=2))
             print("\nANSWER\n" + result["answer"])
+            if result.get("truncated"):
+                print("\nPartial answer: the model reached its output limit.")
             print(f"\nModel: {result['model']} | Time: {result['elapsed_seconds']}s")
         return 0
     except AgentError as exc:

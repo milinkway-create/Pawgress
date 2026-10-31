@@ -29,7 +29,7 @@ from planner import (
 from ui_backend import Workspace
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = "2026.10.31.1"
+APP_VERSION = "2026.10.31.2"
 STATUS_LABELS = {
     "not_started": "To do",
     "in_progress": "In progress",
@@ -998,11 +998,25 @@ def chat_panel(project_id: int | None) -> None:
                 ):
                     st.markdown(message["content"])
                     if message.get("activity"):
+                        if isinstance(message["activity"], dict) and message["activity"].get(
+                            "truncated"
+                        ):
+                            st.caption(
+                                "Partial answer · the model reached its output limit. Continue below if you need the rest."
+                            )
                         with st.expander("How this answer was checked"):
                             st.json(message["activity"], expanded=False)
         prompt = None
         retry = False
         if project_id:
+            last_reply = history[-1] if history else {}
+            if (
+                last_reply.get("role") == "assistant"
+                and isinstance(last_reply.get("activity"), dict)
+                and last_reply["activity"].get("truncated")
+            ):
+                if st.button("Continue reply", key=f"continue_reply_{project_id}"):
+                    prompt = "Please continue your previous answer briefly, without repeating what you already said."
             a, b, c = st.columns(3, gap="small")
             for column, label, question in (
                 (a, "Progress", "Am I on track?"),
@@ -1080,6 +1094,8 @@ def chat_panel(project_id: int | None) -> None:
                         "first_token_seconds": result.get("first_token_seconds"),
                         "model_requests": result.get("model_requests"),
                         "metrics": result.get("metrics", {}),
+                        "truncated": result.get("truncated", False),
+                        "attempt_metrics": result.get("attempt_metrics", []),
                     },
                 )
                 st.session_state.pop(f"chat_error_{project_id}", None)

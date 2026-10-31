@@ -216,7 +216,12 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
             and isinstance(message.get("content"), str)
             and message["content"].strip()
         ):
-            context.append({"role": message["role"], "content": message["content"][:1200]})
+            item = {"role": message["role"], "content": message["content"][:1200]}
+            if not context or context[-1] != item:
+                context.append(item)
+    # A failed question may already be in persisted history. Do not ask it twice.
+    if context and context[-1] == {"role": "user", "content": user_message[:1200]}:
+        context.pop()
     messages = [
         {
             "role": "system",
@@ -238,25 +243,46 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
                 on_token(text)
 
     try:
-        final = client.chat(
-            model=model,
-            messages=messages,
-            tools=[],
-            think=False,
-            stream=True,
-            on_progress=progress,
-            options={"num_predict": 384, "temperature": 0},
-        )
-        if final.get("tool_calls"):
-            raise AgentError("tool_limit", "Chat cannot execute changes or additional tools.")
-        if getattr(client, "last_metrics", {}).get("done_reason") == "length":
-            raise AgentError(
-                "answer_truncated",
-                "The reply reached its length limit. Try a more specific question.",
+        attempts = []
+        for attempt in range(2):
+            request_messages = (
+                messages
+                if not attempt
+                else [
+                    {
+                        "role": "system",
+                        "content": messages[0]["content"]
+                        + "\nYour previous reply budget produced no visible text. Answer directly in at most two short sentences. Do not include analysis or examples.",
+                    },
+                    messages[-1],
+                ]
             )
-        answer = final.get("content")
+            final = client.chat(
+                model=model,
+                messages=request_messages,
+                tools=[],
+                think=False,
+                stream=True,
+                on_progress=progress,
+                options={"num_predict": 768, "temperature": 0},
+            )
+            metrics = copy.deepcopy(getattr(client, "last_metrics", {}))
+            attempts.append(metrics)
+            if final.get("tool_calls"):
+                raise AgentError("tool_limit", "Chat cannot execute changes or additional tools.")
+            answer = final.get("content")
+            truncated = metrics.get("done_reason") == "length"
+            if isinstance(answer, str) and answer.strip():
+                break
+            if not truncated:
+                raise AgentError("empty_answer", "The model returned no answer. Try again.")
+        # A token-limited but completed stream can be useful chat text. Keep it
+        # explicitly marked partial; planning still rejects incomplete JSON.
         if not isinstance(answer, str) or not answer.strip():
-            raise AgentError("empty_answer", "The model returned no answer. Try again.")
+            raise AgentError(
+                "empty_answer",
+                "The model used its reply budget without returning visible text. Retry or check the model in Settings.",
+            )
         if result.get("schedule", {}).get("data_source") == "synthetic_fixture":
             answer = "Demo snapshot (synthetic data):\n\n" + answer
         return {
@@ -267,8 +293,10 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
             "model": model,
             "elapsed_seconds": round(time.monotonic() - started, 2),
             "first_token_seconds": first_token[0] if first_token else None,
-            "model_requests": 1,
-            "metrics": copy.deepcopy(getattr(client, "last_metrics", {})),
+            "model_requests": len(attempts),
+            "truncated": truncated,
+            "metrics": metrics,
+            "attempt_metrics": attempts,
             "mode": "verified_context_chat",
         }
     except AgentError as exc:

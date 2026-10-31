@@ -1,0 +1,47 @@
+{
+  "recorded_at_utc": "2026-10-31T05:10:34.626115+00:00",
+  "model": "qwen3:0.6b",
+  "num_thread": 4,
+  "cpu_repacking": false,
+  "cases": [
+    {
+      "mode": "context",
+      "message": "what is my next step",
+      "accepted": true,
+      "answer": "**Am I on track?**  \nYour campaign is behind; focus on the campaign brief. What is your next step?",
+      "first_token_seconds": 4.359,
+      "model_requests": 1,
+      "tool_ok": true,
+      "truncated": false,
+      "metrics": {
+        "done_reason": "stop",
+        "load_duration": 1336462279,
+        "total_duration": 5799499075,
+        "eval_count": 26,
+        "eval_duration": 1448980000,
+        "prompt_eval_count": 725
+      },
+      "elapsed_seconds": 5.804,
+      "project_unchanged": true,
+      "streamed_chunks": 25
+    }
+  ],
+  "limits": [
+    "Synthetic project in real temporary SQLite; not a laptop or default qwen3:4b benchmark.",
+    "Single warm run per case; order/prompt-cache effects remain. Cold loading is excluded from case times.",
+    "Human review required: reaching the model and passing protocol checks do not establish understanding."
+  ],
+  "runtime": {
+    "version": "0.40.13"
+  },
+  "warmup": {
+    "already_loaded": false,
+    "elapsed_seconds": 2.597
+  },
+  "review": {
+    "purpose": "Exact screenshot question with older repeated unanswered history, using real temporary SQLite and local Ollama.",
+    "output_limit_result": "One request completed with done_reason=stop and truncated=false; no length error.",
+    "semantic_review": "Names the campaign brief and preserves behind status, but answers under an earlier status-question heading and asks the user to name the next step. This is weak question-following, not a validated understanding success.",
+    "limits": "One Qwen3:0.6b CPU case; default Qwen3:4b and user hardware were not tested. No measured successful paired speedup claim."
+  }
+}

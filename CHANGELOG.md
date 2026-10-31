@@ -1,5 +1,15 @@
 # Changelog
 
+## Chat output-limit recovery — 2026-10-30
+
+- Fix the 384-token chat cap discarding all generated text on `done_reason=length`; raise chat headroom to 768 while retaining concise prompting, streaming and disabled thinking.
+- Preserve nonempty text from a completed token-limited stream with an explicit partial flag, visible label and Continue reply action. Do not silently present a cut-off response as complete.
+- If a limited response has no visible text, retry once with the same verified context/question and a two-sentence instruction, without old history. Keep per-attempt metrics and actual request count.
+- Remove consecutive identical history entries and avoid resending the same pending question in history plus the current user message.
+- Keep disconnected streams unsaved and planning JSON strict. Bump the Settings version to 2026.10.31.2.
+
+Validation: 128 tests plus 10 unittest subtests passed locally; Ruff lint/format and diff checks passed. Tests cover actual HTTP length frames, partial-label/save/continuation, bounded empty-output retry and repeated history. The exact-question live smoke returned without a length error; its remaining semantic limitations are recorded in `evaluation/REPORT.md`.
+
 ## Existing-project editor and default chat fix — 2026-10-30
 
 - Make one-request verified-context chat the default agent mode, removing the model-tool-request prerequisite from normal callers. Keep course tool-protocol evaluations explicit.
