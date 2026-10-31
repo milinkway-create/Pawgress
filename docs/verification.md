@@ -1,3 +1,5 @@
+> For the Week 9 revision, current checks, new live measurements and limitations are in [evaluation/REPORT.md](../evaluation/REPORT.md) and [week9-demo.md](week9-demo.md). The October 16 evidence and earlier test counts below are historical, not a fresh certification of this revision.
+
 # Application verification
 
 Verified on **October 15, 2026 (America/Los_Angeles)**, against team main `1123821`.
@@ -10,7 +12,7 @@ The implementation uses the original team planner, database, progress and read-o
 - Application tests cover explicit plan approval, invalid-date rejection, database-backed timeline, task status changes, three pet states, real elapsed focus recording, restart recovery, duplicate-save/end protection, model outage, chat retry and project isolation. Injected model clients are deterministic test doubles, not live AI results.
 - Source modules `db.py`, `planner.py`, `progress.py`, `schemas.py` and `agent_demo/` are unchanged from the reviewed main branch.
 
-GitHub Actions passed on Python 3.11 and 3.12 for the delivered application: [PR #6 checks](https://github.com/milinkway64/Pawgress/actions/runs/38835135003). PR #6 was subsequently merged into `main` at `2fe81c7`. A clean clone at `0df96c7`, with an isolated Python 3.12 environment, also passed all 21 application tests and 14 Agent tests and reopened a saved plan from temporary SQLite.
+GitHub Actions passed on Python 3.11 and 3.12 for the delivered application: [PR #6 checks](https://github.com/milinkway-create/Pawgress/actions/runs/38835135003). PR #6 was subsequently merged into `main` at `2fe81c7`. A clean clone at `0df96c7`, with an isolated Python 3.12 environment, also passed all 21 application tests and 14 Agent tests and reopened a saved plan from temporary SQLite.
 
 ## Real local model checks
 

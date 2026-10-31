@@ -4,7 +4,7 @@
 
 This integration starts from team main **`1123821`**. The application includes the Streamlit screens in `app.py`, static companion artwork and styling in `assets/`, and the small `ui_backend.py` adapter required to connect the UI to the team's actual modules. Startup/dependency files and tests make the same application reproducible after a teammate clones the repository.
 
-The existing `planner.py`, `db.py`, `progress.py`, `schemas.py`, and `agent_demo/` implementation are not replaced. No separate pretend database or scripted chat service stands in for them.
+The existing `planner.py`, `db.py`, `progress.py`, `schemas.py`, and `agent_demo/` implementation remain the core modules. `schemas.py` now documents typed row contracts matching SQLite. No separate pretend database or scripted chat service stands in for them.
 
 ## User journey and writes
 
@@ -96,11 +96,11 @@ The agent's input shape differs from the DB shape. `Workspace.schedule_reader(pr
 }
 ```
 
-The dates and IDs above illustrate the contract, not preloaded production data. `done` maps to the agent's `completed`; `blocked` maps to `in_progress` because the current agent validator has no blocked state. The actual blocking condition is retained in the progress status/reason sent to the model. This conversion does not change the saved task. Missing projects return `None`; a plan without tasks produces a clear error instead of inventing progress.
+The dates and IDs above illustrate the contract, not preloaded production data. `done` maps to the agent's `completed`; `blocked` is preserved in the agent snapshot and accepted by its validator. The blocking condition is also retained in the progress status/reason sent to the model. This conversion does not change the saved task. Missing projects return `None`; a plan without tasks produces a clear error instead of inventing progress.
 
 The model receives the supplied progress classification. It cannot apply a delayed deadline, save a new plan, complete tasks, or execute arbitrary code through this tool. The earlier visual prototype's automatic delay-application interaction is therefore not presented as a connected feature. The current chat is an actual read-only model/tool workflow, with visible evidence and retry on failure.
 
-Visible chat history persists in SQLite. Each current agent call receives the latest question and selected project; the saved transcript is not automatically supplied as long-term model memory.
+Visible chat history persists in SQLite. Each call receives up to 12 recent user/assistant messages (up to 4,000 characters each) from the selected project, plus the latest question. Tool activity and system-role messages are excluded from that context. Every new question still requires a fresh schedule read; old answers cannot override current task states.
 
 ## Reproduce the checks
 

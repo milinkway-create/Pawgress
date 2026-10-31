@@ -80,7 +80,7 @@ class WorkspaceTests(unittest.TestCase):
         )
         self.assertTrue(snapshot["ok"])
         self.assertEqual(snapshot["schedule"]["data_source"], "team_database")
-        self.assertEqual(snapshot["schedule"]["tasks"][0]["status"], "in_progress")
+        self.assertEqual(snapshot["schedule"]["tasks"][0]["status"], "blocked")
         self.assertIn("blocked", snapshot["schedule"]["reason"])
         self.workspace.update_task(self.project_id, task_id, "done")
         self.assertEqual(self.workspace.assessment(self.project_id)["completed_tasks"], 1)

@@ -1,0 +1,724 @@
+{
+  "recorded_at_utc": "2026-10-31T03:14:31.166033+00:00",
+  "python": "3.12.14",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.39",
+  "rules": {
+    "kind": "deterministic_rule_contract_not_ml_accuracy",
+    "n": 12,
+    "baseline_accuracy": 0.4166666666666667,
+    "rule_accuracy": 1,
+    "cases": [
+      {
+        "id": "future",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "future",
+            "status": "not_started",
+            "due_date": "2030-01-15"
+          }
+        ],
+        "expected": "on_track",
+        "baseline": "at_risk",
+        "actual": "on_track"
+      },
+      {
+        "id": "working",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "working",
+            "status": "in_progress",
+            "due_date": "2030-01-15"
+          }
+        ],
+        "expected": "on_track",
+        "baseline": "at_risk",
+        "actual": "on_track"
+      },
+      {
+        "id": "blocked",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "blocked",
+            "status": "blocked",
+            "due_date": "2030-01-15"
+          }
+        ],
+        "expected": "at_risk",
+        "baseline": "at_risk",
+        "actual": "at_risk"
+      },
+      {
+        "id": "due_today",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "due_today",
+            "status": "not_started",
+            "due_date": "2030-01-01"
+          }
+        ],
+        "expected": "at_risk",
+        "baseline": "at_risk",
+        "actual": "at_risk"
+      },
+      {
+        "id": "risk_boundary",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "risk_boundary",
+            "status": "in_progress",
+            "due_date": "2030-01-04"
+          }
+        ],
+        "expected": "at_risk",
+        "baseline": "at_risk",
+        "actual": "at_risk"
+      },
+      {
+        "id": "outside_boundary",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "outside_boundary",
+            "status": "not_started",
+            "due_date": "2030-01-05"
+          }
+        ],
+        "expected": "on_track",
+        "baseline": "at_risk",
+        "actual": "on_track"
+      },
+      {
+        "id": "overdue",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "overdue",
+            "status": "not_started",
+            "due_date": "2029-12-31"
+          }
+        ],
+        "expected": "behind",
+        "baseline": "at_risk",
+        "actual": "behind"
+      },
+      {
+        "id": "blocked_overdue",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "blocked_overdue",
+            "status": "blocked",
+            "due_date": "2029-12-31"
+          }
+        ],
+        "expected": "behind",
+        "baseline": "at_risk",
+        "actual": "behind"
+      },
+      {
+        "id": "complete_overdue",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "complete_overdue",
+            "status": "done",
+            "due_date": "2029-12-31"
+          }
+        ],
+        "expected": "on_track",
+        "baseline": "on_track",
+        "actual": "on_track"
+      },
+      {
+        "id": "empty",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [],
+        "expected": "insufficient_data",
+        "baseline": "at_risk",
+        "actual": "insufficient_data"
+      },
+      {
+        "id": "deadline_soon",
+        "project": {
+          "deadline": "2030-01-03"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "Delivery",
+            "status": "not_started",
+            "due_date": "2030-01-03"
+          }
+        ],
+        "expected": "at_risk",
+        "baseline": "at_risk",
+        "actual": "at_risk"
+      },
+      {
+        "id": "deadline_passed",
+        "project": {
+          "deadline": "2029-12-31"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "Delivery",
+            "status": "in_progress",
+            "due_date": "2029-12-31"
+          }
+        ],
+        "expected": "behind",
+        "baseline": "at_risk",
+        "actual": "behind"
+      }
+    ]
+  },
+  "live": {
+    "model": "qwen3:0.6b",
+    "planning_n_per_arm": 3,
+    "num_thread": 4,
+    "runtime": {
+      "version": {
+        "version": "0.40.13"
+      },
+      "models": {
+        "models": [
+          {
+            "name": "qwen3:0.6b",
+            "model": "qwen3:0.6b",
+            "modified_at": "2026-10-30T23:12:49.671968644-04:00",
+            "size": 522653767,
+            "digest": "7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435",
+            "details": {
+              "parent_model": "",
+              "format": "gguf",
+              "family": "qwen3",
+              "families": [
+                "qwen3"
+              ],
+              "parameter_size": "751.63M",
+              "quantization_level": "Q4_K_M",
+              "context_length": 40960,
+              "embedding_length": 1024,
+              "runner": "ggml"
+            },
+            "capabilities": [
+              "completion",
+              "tools",
+              "thinking"
+            ]
+          }
+        ]
+      }
+    },
+    "planning_summary": {
+      "baseline": {
+        "json_object": 0,
+        "valid_dates_and_hierarchy": 0,
+        "no_past_dates": 0,
+        "nonplaceholder_titles": 0,
+        "mean_latency_seconds": 7.0473333333333334,
+        "errors": {
+          "JSONDecodeError": 3
+        }
+      },
+      "engineered": {
+        "json_object": 0.6666666666666666,
+        "valid_dates_and_hierarchy": 0.6666666666666666,
+        "no_past_dates": 0.6666666666666666,
+        "nonplaceholder_titles": 0.6666666666666666,
+        "mean_latency_seconds": 14.852333333333334,
+        "errors": {
+          "PlanValidationError": 1
+        }
+      }
+    },
+    "planning_cases": [
+      {
+        "case": 1,
+        "goal": "Launch a portfolio website with three case studies and a working contact form.",
+        "arm": "baseline",
+        "raw_output": "```json\n{\n  \"project_plan\": {\n    \"miles\": [\n      {\n        \"title\": \"Launch Portfolio Website\",\n        \"due_date\": \"2030-01-22\",\n        \"tasks\": [\n          {\n            \"title\": \"Design and Develop Website\",\n            \"due_date\": \"2030-01-22\"\n          },\n          {\n            \"title\": \"Implement Case Studies\",\n            \"due_date\": \"2030-01-22\"\n          },\n          {\n            \"title\": \"Develop Working Contact Form\",\n            \"due_date\": \"2030-01-22\"\n          }\n        ]\n      }\n    ]\n  }\n}\n```",
+        "error_type": "JSONDecodeError",
+        "metrics": {
+          "json_object": false,
+          "valid_dates_and_hierarchy": false,
+          "no_past_dates": false,
+          "nonplaceholder_titles": false
+        },
+        "elapsed_seconds": 7.98
+      },
+      {
+        "case": 1,
+        "goal": "Launch a portfolio website with three case studies and a working contact form.",
+        "arm": "engineered",
+        "plan": {
+          "milestones": [
+            {
+              "title": "Develop the portfolio website layout",
+              "due_date": "2030-01-22",
+              "tasks": [
+                {
+                  "title": "Design the homepage layout",
+                  "due_date": "2030-01-22",
+                  "status": "not_started"
+                },
+                {
+                  "title": "Create the portfolio section",
+                  "due_date": "2030-01-22",
+                  "status": "not_started"
+                }
+              ]
+            },
+            {
+              "title": "Build the contact form",
+              "due_date": "2030-01-22",
+              "tasks": [
+                {
+                  "title": "Design and test the contact form",
+                  "due_date": "2030-01-22",
+                  "status": "not_started"
+                }
+              ]
+            },
+            {
+              "title": "Test and launch the website",
+              "due_date": "2030-01-22",
+              "tasks": [
+                {
+                  "title": "Run A/B testing on the website",
+                  "due_date": "2030-01-22",
+                  "status": "not_started"
+                }
+              ]
+            }
+          ]
+        },
+        "metrics": {
+          "json_object": true,
+          "valid_dates_and_hierarchy": true,
+          "no_past_dates": true,
+          "nonplaceholder_titles": true
+        },
+        "elapsed_seconds": 14.063
+      },
+      {
+        "case": 2,
+        "goal": "Prepare a five minute class presentation about misinformation using five academic sources.",
+        "arm": "baseline",
+        "raw_output": "```json\n{\n  \"project_plan\": {\n    \"title\": \"Five Minute Class Presentation on Misinformation\",\n    \"due_date\": \"2030-01-22\",\n    \"milesstones\": [\n      {\n        \"title\": \"Research and Gather Academic Sources\",\n        \"due_date\": \"2030-01-01\"\n      },\n      {\n        \"title\": \"Draft and Revise the Presentation\",\n        \"due_date\": \"2030-01-10\"\n      },\n      {\n        \"title\": \"Present the Final Version\",\n        \"due_date\": \"2030-01-22\"\n      }\n    ]\n  }\n}\n```",
+        "error_type": "JSONDecodeError",
+        "metrics": {
+          "json_object": false,
+          "valid_dates_and_hierarchy": false,
+          "no_past_dates": false,
+          "nonplaceholder_titles": false
+        },
+        "elapsed_seconds": 6.923
+      },
+      {
+        "case": 2,
+        "goal": "Prepare a five minute class presentation about misinformation using five academic sources.",
+        "arm": "engineered",
+        "error_type": "PlanValidationError",
+        "metrics": {
+          "json_object": false,
+          "valid_dates_and_hierarchy": false,
+          "no_past_dates": false,
+          "nonplaceholder_titles": false
+        },
+        "elapsed_seconds": 15.892
+      },
+      {
+        "case": 3,
+        "goal": "完成一个电商用户分群项目：清洗交易数据，计算RFM，比较分群，并制作报告。",
+        "arm": "baseline",
+        "raw_output": "```json\n{\n  \"project_plan\": {\n    \"miles\": [\n      {\n        \"title\": \"清洗交易数据\",\n        \"due_date\": \"2030-01-22\"\n      },\n      {\n        \"title\": \"计算RFM指标\",\n        \"due_date\": \"2030-01-22\"\n      },\n      {\n        \"title\": \"比较分群结果\",\n        \"due_date\": \"2030-01-22\"\n      },\n      {\n        \"title\": \"制作电商用户分群报告\",\n        \"due_date\": \"2030-01-22\"\n      }\n    ]\n  }\n}\n```",
+        "error_type": "JSONDecodeError",
+        "metrics": {
+          "json_object": false,
+          "valid_dates_and_hierarchy": false,
+          "no_past_dates": false,
+          "nonplaceholder_titles": false
+        },
+        "elapsed_seconds": 6.239
+      },
+      {
+        "case": 3,
+        "goal": "完成一个电商用户分群项目：清洗交易数据，计算RFM，比较分群，并制作报告。",
+        "arm": "engineered",
+        "plan": {
+          "milestones": [
+            {
+              "title": "清洗交易数据",
+              "due_date": "2030-01-05",
+              "tasks": [
+                {
+                  "title": "清洗交易数据",
+                  "due_date": "2030-01-05",
+                  "status": "not_started"
+                }
+              ]
+            },
+            {
+              "title": "计算RFM指标",
+              "due_date": "2030-01-10",
+              "tasks": [
+                {
+                  "title": "计算RFM指标",
+                  "due_date": "2030-01-10",
+                  "status": "not_started"
+                }
+              ]
+            },
+            {
+              "title": "比较分群",
+              "due_date": "2030-01-15",
+              "tasks": [
+                {
+                  "title": "比较分群",
+                  "due_date": "2030-01-15",
+                  "status": "not_started"
+                }
+              ]
+            },
+            {
+              "title": "制作报告",
+              "due_date": "2030-01-20",
+              "tasks": [
+                {
+                  "title": "制作报告",
+                  "due_date": "2030-01-20",
+                  "status": "not_started"
+                }
+              ]
+            }
+          ]
+        },
+        "metrics": {
+          "json_object": true,
+          "valid_dates_and_hierarchy": true,
+          "no_past_dates": true,
+          "nonplaceholder_titles": true
+        },
+        "elapsed_seconds": 14.602
+      }
+    ],
+    "agent_cases": [
+      {
+        "project": "on-track",
+        "answer": "The status for the project \"Class Documentary — On Track\" is \"on_track\". The research is complete, and the next task to work on is \"t1\" (Complete research). Let me know if you need further assistance!",
+        "activity": [
+          {
+            "event": "tool_requested",
+            "name": "check_schedule",
+            "arguments": {
+              "project_id": "on-track"
+            }
+          },
+          {
+            "event": "tool_result",
+            "name": "check_schedule",
+            "result": {
+              "ok": true,
+              "schedule": {
+                "project_id": "on-track",
+                "project_name": "Class Documentary — On Track",
+                "as_of": "2026-10-15",
+                "deadline": "2026-10-30",
+                "status": "on_track",
+                "reason": "Research is complete. Interviews and editing are scheduled after the snapshot date, with no overdue tasks.",
+                "data_source": "synthetic_fixture",
+                "tasks": [
+                  {
+                    "task_id": "t1",
+                    "title": "Complete research",
+                    "due_date": "2026-10-14",
+                    "status": "completed"
+                  },
+                  {
+                    "task_id": "t2",
+                    "title": "Interview two classmates",
+                    "due_date": "2026-10-20",
+                    "status": "in_progress"
+                  },
+                  {
+                    "task_id": "t3",
+                    "title": "Edit the first cut",
+                    "due_date": "2026-10-27",
+                    "status": "not_started"
+                  }
+                ],
+                "total_tasks": 3,
+                "completed_tasks": 1
+              }
+            }
+          }
+        ],
+        "schedule": {
+          "project_id": "on-track",
+          "project_name": "Class Documentary — On Track",
+          "as_of": "2026-10-15",
+          "deadline": "2026-10-30",
+          "status": "on_track",
+          "reason": "Research is complete. Interviews and editing are scheduled after the snapshot date, with no overdue tasks.",
+          "data_source": "synthetic_fixture",
+          "tasks": [
+            {
+              "task_id": "t1",
+              "title": "Complete research",
+              "due_date": "2026-10-14",
+              "status": "completed"
+            },
+            {
+              "task_id": "t2",
+              "title": "Interview two classmates",
+              "due_date": "2026-10-20",
+              "status": "in_progress"
+            },
+            {
+              "task_id": "t3",
+              "title": "Edit the first cut",
+              "due_date": "2026-10-27",
+              "status": "not_started"
+            }
+          ],
+          "total_tasks": 3,
+          "completed_tasks": 1
+        },
+        "tool_ok": true,
+        "model": "qwen3:0.6b",
+        "elapsed_seconds": 7.36,
+        "mode": "live_ollama",
+        "source_unchanged": true
+      },
+      {
+        "project": "at-risk",
+        "answer": "The status is \"at_risk\" as both interview tasks are unfinished and due tomorrow. A suggested next step is to start completing the research task. Let me know if you need further assistance!",
+        "activity": [
+          {
+            "event": "tool_requested",
+            "name": "check_schedule",
+            "arguments": {
+              "project_id": "at-risk"
+            }
+          },
+          {
+            "event": "tool_result",
+            "name": "check_schedule",
+            "result": {
+              "ok": true,
+              "schedule": {
+                "project_id": "at-risk",
+                "project_name": "Class Documentary — At Risk",
+                "as_of": "2026-10-15",
+                "deadline": "2026-10-22",
+                "status": "at_risk",
+                "reason": "Both interview tasks are unfinished and due tomorrow. Editing still needs to follow before October 22.",
+                "data_source": "synthetic_fixture",
+                "tasks": [
+                  {
+                    "task_id": "t1",
+                    "title": "Complete research",
+                    "due_date": "2026-10-14",
+                    "status": "completed"
+                  },
+                  {
+                    "task_id": "t2",
+                    "title": "Interview classmate A",
+                    "due_date": "2026-10-16",
+                    "status": "in_progress"
+                  },
+                  {
+                    "task_id": "t3",
+                    "title": "Interview classmate B",
+                    "due_date": "2026-10-16",
+                    "status": "not_started"
+                  },
+                  {
+                    "task_id": "t4",
+                    "title": "Edit the first cut",
+                    "due_date": "2026-10-21",
+                    "status": "not_started"
+                  }
+                ],
+                "total_tasks": 4,
+                "completed_tasks": 1
+              }
+            }
+          }
+        ],
+        "schedule": {
+          "project_id": "at-risk",
+          "project_name": "Class Documentary — At Risk",
+          "as_of": "2026-10-15",
+          "deadline": "2026-10-22",
+          "status": "at_risk",
+          "reason": "Both interview tasks are unfinished and due tomorrow. Editing still needs to follow before October 22.",
+          "data_source": "synthetic_fixture",
+          "tasks": [
+            {
+              "task_id": "t1",
+              "title": "Complete research",
+              "due_date": "2026-10-14",
+              "status": "completed"
+            },
+            {
+              "task_id": "t2",
+              "title": "Interview classmate A",
+              "due_date": "2026-10-16",
+              "status": "in_progress"
+            },
+            {
+              "task_id": "t3",
+              "title": "Interview classmate B",
+              "due_date": "2026-10-16",
+              "status": "not_started"
+            },
+            {
+              "task_id": "t4",
+              "title": "Edit the first cut",
+              "due_date": "2026-10-21",
+              "status": "not_started"
+            }
+          ],
+          "total_tasks": 4,
+          "completed_tasks": 1
+        },
+        "tool_ok": true,
+        "model": "qwen3:0.6b",
+        "elapsed_seconds": 6.292,
+        "mode": "live_ollama",
+        "source_unchanged": true
+      },
+      {
+        "project": "behind",
+        "answer": "The status is \"behind\" as the interview task is still unfinished as of October 15. One suggested next step is to start the interview task.",
+        "activity": [
+          {
+            "event": "tool_requested",
+            "name": "check_schedule",
+            "arguments": {
+              "project_id": "behind"
+            }
+          },
+          {
+            "event": "tool_result",
+            "name": "check_schedule",
+            "result": {
+              "ok": true,
+              "schedule": {
+                "project_id": "behind",
+                "project_name": "Class Documentary — Behind",
+                "as_of": "2026-10-15",
+                "deadline": "2026-10-22",
+                "status": "behind",
+                "reason": "The interview task was due on October 13 and is still unfinished as of October 15.",
+                "data_source": "synthetic_fixture",
+                "tasks": [
+                  {
+                    "task_id": "t1",
+                    "title": "Complete research",
+                    "due_date": "2026-10-10",
+                    "status": "completed"
+                  },
+                  {
+                    "task_id": "t2",
+                    "title": "Finish interviews",
+                    "due_date": "2026-10-13",
+                    "status": "in_progress"
+                  },
+                  {
+                    "task_id": "t3",
+                    "title": "Edit the first cut",
+                    "due_date": "2026-10-20",
+                    "status": "not_started"
+                  }
+                ],
+                "total_tasks": 3,
+                "completed_tasks": 1
+              }
+            }
+          }
+        ],
+        "schedule": {
+          "project_id": "behind",
+          "project_name": "Class Documentary — Behind",
+          "as_of": "2026-10-15",
+          "deadline": "2026-10-22",
+          "status": "behind",
+          "reason": "The interview task was due on October 13 and is still unfinished as of October 15.",
+          "data_source": "synthetic_fixture",
+          "tasks": [
+            {
+              "task_id": "t1",
+              "title": "Complete research",
+              "due_date": "2026-10-10",
+              "status": "completed"
+            },
+            {
+              "task_id": "t2",
+              "title": "Finish interviews",
+              "due_date": "2026-10-13",
+              "status": "in_progress"
+            },
+            {
+              "task_id": "t3",
+              "title": "Edit the first cut",
+              "due_date": "2026-10-20",
+              "status": "not_started"
+            }
+          ],
+          "total_tasks": 3,
+          "completed_tasks": 1
+        },
+        "tool_ok": true,
+        "model": "qwen3:0.6b",
+        "elapsed_seconds": 5.862,
+        "mode": "live_ollama",
+        "source_unchanged": true
+      }
+    ],
+    "agent_tool_success_rate": 1,
+    "limits": [
+      "Small synthetic set, single run per case; no statistical significance claim.",
+      "Title heuristic is not semantic quality; manually review feasibility, language and relevance.",
+      "Agent tool success is not answer faithfulness or a full trust and safety evaluation.",
+      "Baseline always runs first; latency includes cold starts and order effects."
+    ]
+  }
+}

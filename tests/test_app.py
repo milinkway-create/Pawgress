@@ -185,7 +185,8 @@ def test_generated_plan_is_reviewed_before_save(workspace, monkeypatch):
     button(app, "Generate plan").click().run()
     assert not app.exception
     assert len(calls) == 1
-    assert "Planning context: Today is" in calls[0][0]
+    assert calls[0][0] == "Launch my independent product."
+    assert calls[0][2]["start_date"] >= date.today().isoformat()
     assert app.session_state.draft["source"] == "ai"
     assert not workspace.list_projects()
     assert any("Check the steps and dates before saving" in item.value for item in app.caption)
@@ -247,8 +248,6 @@ def test_chat_retry_reads_saved_data_without_duplicate_message_or_schedule_chang
 
 
 def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal(monkeypatch):
-    import app as app_module
-
     calls = []
     response = {"message": {"content": '{"milestones": []}'}}
 
@@ -256,11 +255,11 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
         calls.append(kwargs)
         return response
 
-    monkeypatch.setattr(app_module.PlannerClient, "chat", parent_chat)
+    monkeypatch.setattr(planner.ollama.Client, "chat", parent_chat)
     original_schema = deepcopy(planner.PLAN_SCHEMA)
     goal = "Goal: Launch an accessible portfolio for independent illustrators."
     messages = [{"role": "user", "content": goal}]
-    client = app_module.PlanningClient(host="http://127.0.0.1:11434")
+    client = planner.PlanningClient(host="http://127.0.0.1:11434")
     for _ in range(2):
         assert client.chat(model="test-model", messages=messages, format=planner.PLAN_SCHEMA,
                            options={"temperature": 0}, think=True) is response

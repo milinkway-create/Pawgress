@@ -71,16 +71,10 @@ class Workspace:
 
     @contextmanager
     def _write(self):
-        # Public db methods commit their own operations; the lock also protects
-        # their UI receipts from another Streamlit thread in this process.
-        with _UI_LOCK, self._db() as db:
-            db.connection.execute("BEGIN IMMEDIATE")
-            try:
-                yield db
-                db.connection.commit()
-            except Exception:
-                db.connection.rollback()
-                raise
+        # SQLite serializes writes across processes; nested DB methods use
+        # savepoints, so data and UI receipts either commit or roll back together.
+        with _UI_LOCK, self._db() as db, db.transaction():
+            yield db
 
     @staticmethod
     def _get(db: PawgressDB, key: str, default: Any = None) -> Any:
@@ -325,6 +319,6 @@ class Workspace:
             "data_source": "team_database",
             "tasks": [{
                 "task_id": str(task["id"]), "title": task["title"], "due_date": task["due_date"],
-                "status": {"done": "completed", "blocked": "in_progress"}.get(task["status"], task["status"]),
+                "status": {"done": "completed"}.get(task["status"], task["status"]),
             } for task in snapshot["tasks"]],
         }

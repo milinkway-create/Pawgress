@@ -1,0 +1,312 @@
+{
+  "recorded_at_utc": "2026-10-31T03:17:23.323142+00:00",
+  "model": "qwen3:0.6b",
+  "cases": [
+    {
+      "project": "on-track",
+      "answer": "Demo snapshot (synthetic data):\n\nThe status for the project is \"on_track\". The reason is that all tasks are scheduled and complete as per the snapshot date. Next step: work on the \"Interview two classmates\" task with the due date set to 2026-10-20.",
+      "activity": [
+        {
+          "event": "tool_requested",
+          "name": "check_schedule",
+          "arguments": {
+            "project_id": "on-track"
+          }
+        },
+        {
+          "event": "tool_result",
+          "name": "check_schedule",
+          "result": {
+            "ok": true,
+            "schedule": {
+              "project_id": "on-track",
+              "project_name": "Class Documentary — On Track",
+              "as_of": "2026-10-15",
+              "deadline": "2026-10-30",
+              "status": "on_track",
+              "reason": "Research is complete. Interviews and editing are scheduled after the snapshot date, with no overdue tasks.",
+              "data_source": "synthetic_fixture",
+              "tasks": [
+                {
+                  "task_id": "t1",
+                  "title": "Complete research",
+                  "due_date": "2026-10-14",
+                  "status": "completed"
+                },
+                {
+                  "task_id": "t2",
+                  "title": "Interview two classmates",
+                  "due_date": "2026-10-20",
+                  "status": "in_progress"
+                },
+                {
+                  "task_id": "t3",
+                  "title": "Edit the first cut",
+                  "due_date": "2026-10-27",
+                  "status": "not_started"
+                }
+              ],
+              "total_tasks": 3,
+              "completed_tasks": 1,
+              "next_task": {
+                "task_id": "t2",
+                "title": "Interview two classmates",
+                "due_date": "2026-10-20",
+                "status": "in_progress"
+              }
+            }
+          }
+        }
+      ],
+      "schedule": {
+        "project_id": "on-track",
+        "project_name": "Class Documentary — On Track",
+        "as_of": "2026-10-15",
+        "deadline": "2026-10-30",
+        "status": "on_track",
+        "reason": "Research is complete. Interviews and editing are scheduled after the snapshot date, with no overdue tasks.",
+        "data_source": "synthetic_fixture",
+        "tasks": [
+          {
+            "task_id": "t1",
+            "title": "Complete research",
+            "due_date": "2026-10-14",
+            "status": "completed"
+          },
+          {
+            "task_id": "t2",
+            "title": "Interview two classmates",
+            "due_date": "2026-10-20",
+            "status": "in_progress"
+          },
+          {
+            "task_id": "t3",
+            "title": "Edit the first cut",
+            "due_date": "2026-10-27",
+            "status": "not_started"
+          }
+        ],
+        "total_tasks": 3,
+        "completed_tasks": 1,
+        "next_task": {
+          "task_id": "t2",
+          "title": "Interview two classmates",
+          "due_date": "2026-10-20",
+          "status": "in_progress"
+        }
+      },
+      "tool_ok": true,
+      "model": "qwen3:0.6b",
+      "elapsed_seconds": 16.22,
+      "mode": "live_ollama"
+    },
+    {
+      "project": "at-risk",
+      "answer": "Demo snapshot (synthetic data):\n\nThe status for the project \"Class Documentary — At Risk\" is \"at_risk\" as both interview tasks are unfinished and due tomorrow. A suggested next task is to work on \"Interview classmate A\" with a due date of 2026-10-16.",
+      "activity": [
+        {
+          "event": "tool_requested",
+          "name": "check_schedule",
+          "arguments": {
+            "project_id": "at-risk"
+          }
+        },
+        {
+          "event": "tool_result",
+          "name": "check_schedule",
+          "result": {
+            "ok": true,
+            "schedule": {
+              "project_id": "at-risk",
+              "project_name": "Class Documentary — At Risk",
+              "as_of": "2026-10-15",
+              "deadline": "2026-10-22",
+              "status": "at_risk",
+              "reason": "Both interview tasks are unfinished and due tomorrow. Editing still needs to follow before October 22.",
+              "data_source": "synthetic_fixture",
+              "tasks": [
+                {
+                  "task_id": "t1",
+                  "title": "Complete research",
+                  "due_date": "2026-10-14",
+                  "status": "completed"
+                },
+                {
+                  "task_id": "t2",
+                  "title": "Interview classmate A",
+                  "due_date": "2026-10-16",
+                  "status": "in_progress"
+                },
+                {
+                  "task_id": "t3",
+                  "title": "Interview classmate B",
+                  "due_date": "2026-10-16",
+                  "status": "not_started"
+                },
+                {
+                  "task_id": "t4",
+                  "title": "Edit the first cut",
+                  "due_date": "2026-10-21",
+                  "status": "not_started"
+                }
+              ],
+              "total_tasks": 4,
+              "completed_tasks": 1,
+              "next_task": {
+                "task_id": "t2",
+                "title": "Interview classmate A",
+                "due_date": "2026-10-16",
+                "status": "in_progress"
+              }
+            }
+          }
+        }
+      ],
+      "schedule": {
+        "project_id": "at-risk",
+        "project_name": "Class Documentary — At Risk",
+        "as_of": "2026-10-15",
+        "deadline": "2026-10-22",
+        "status": "at_risk",
+        "reason": "Both interview tasks are unfinished and due tomorrow. Editing still needs to follow before October 22.",
+        "data_source": "synthetic_fixture",
+        "tasks": [
+          {
+            "task_id": "t1",
+            "title": "Complete research",
+            "due_date": "2026-10-14",
+            "status": "completed"
+          },
+          {
+            "task_id": "t2",
+            "title": "Interview classmate A",
+            "due_date": "2026-10-16",
+            "status": "in_progress"
+          },
+          {
+            "task_id": "t3",
+            "title": "Interview classmate B",
+            "due_date": "2026-10-16",
+            "status": "not_started"
+          },
+          {
+            "task_id": "t4",
+            "title": "Edit the first cut",
+            "due_date": "2026-10-21",
+            "status": "not_started"
+          }
+        ],
+        "total_tasks": 4,
+        "completed_tasks": 1,
+        "next_task": {
+          "task_id": "t2",
+          "title": "Interview classmate A",
+          "due_date": "2026-10-16",
+          "status": "in_progress"
+        }
+      },
+      "tool_ok": true,
+      "model": "qwen3:0.6b",
+      "elapsed_seconds": 9.06,
+      "mode": "live_ollama"
+    },
+    {
+      "project": "behind",
+      "answer": "Demo snapshot (synthetic data):\n\nThe status is \"behind\" and the reason is that the interview task is still unfinished as of October 15. Next step: Complete the interview task.",
+      "activity": [
+        {
+          "event": "tool_requested",
+          "name": "check_schedule",
+          "arguments": {
+            "project_id": "behind"
+          }
+        },
+        {
+          "event": "tool_result",
+          "name": "check_schedule",
+          "result": {
+            "ok": true,
+            "schedule": {
+              "project_id": "behind",
+              "project_name": "Class Documentary — Behind",
+              "as_of": "2026-10-15",
+              "deadline": "2026-10-22",
+              "status": "behind",
+              "reason": "The interview task was due on October 13 and is still unfinished as of October 15.",
+              "data_source": "synthetic_fixture",
+              "tasks": [
+                {
+                  "task_id": "t1",
+                  "title": "Complete research",
+                  "due_date": "2026-10-10",
+                  "status": "completed"
+                },
+                {
+                  "task_id": "t2",
+                  "title": "Finish interviews",
+                  "due_date": "2026-10-13",
+                  "status": "in_progress"
+                },
+                {
+                  "task_id": "t3",
+                  "title": "Edit the first cut",
+                  "due_date": "2026-10-20",
+                  "status": "not_started"
+                }
+              ],
+              "total_tasks": 3,
+              "completed_tasks": 1,
+              "next_task": {
+                "task_id": "t2",
+                "title": "Finish interviews",
+                "due_date": "2026-10-13",
+                "status": "in_progress"
+              }
+            }
+          }
+        }
+      ],
+      "schedule": {
+        "project_id": "behind",
+        "project_name": "Class Documentary — Behind",
+        "as_of": "2026-10-15",
+        "deadline": "2026-10-22",
+        "status": "behind",
+        "reason": "The interview task was due on October 13 and is still unfinished as of October 15.",
+        "data_source": "synthetic_fixture",
+        "tasks": [
+          {
+            "task_id": "t1",
+            "title": "Complete research",
+            "due_date": "2026-10-10",
+            "status": "completed"
+          },
+          {
+            "task_id": "t2",
+            "title": "Finish interviews",
+            "due_date": "2026-10-13",
+            "status": "in_progress"
+          },
+          {
+            "task_id": "t3",
+            "title": "Edit the first cut",
+            "due_date": "2026-10-20",
+            "status": "not_started"
+          }
+        ],
+        "total_tasks": 3,
+        "completed_tasks": 1,
+        "next_task": {
+          "task_id": "t2",
+          "title": "Finish interviews",
+          "due_date": "2026-10-13",
+          "status": "in_progress"
+        }
+      },
+      "tool_ok": true,
+      "model": "qwen3:0.6b",
+      "elapsed_seconds": 7.85,
+      "mode": "live_ollama"
+    }
+  ]
+}

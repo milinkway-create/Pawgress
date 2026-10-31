@@ -6,7 +6,11 @@ The application uses the team's real `planner.py`, `db.py`, `progress.py`, and r
 
 **Project flow:** Enter a goal and deadline → generate and review an AI plan → save it → work with the pet during a focus session → update tasks and check progress. The app assigns database IDs when records are saved; users do not enter IDs.
 
-**Qi's contribution:** [`app.py`](app.py) implements the user-facing Streamlit journey; [`assets/`](assets/README.md) supplies the three pet states and product visuals. See the [Chinese handoff and run guide](docs/QI_DELIVERY.md) for these two deliverables and their acceptance checks.
+**Qi's contribution:** [`app.py`](app.py) implements the user-facing Streamlit journey; [`assets/`](assets/README.md) supplies the three pet states and product visuals. See the [Chinese handoff and run guide](docs/setup.md) for these two deliverables and their acceptance checks.
+
+## Week 9 demo revision
+
+See [the changelog](CHANGELOG.md), [rubric and technical walkthrough](docs/week9-demo.md), and [preliminary evaluation](evaluation/REPORT.md). Run `python -m evaluation.run` for deterministic rule checks, or `python -m evaluation.run --live --model qwen3:4b` for the model baseline comparison. Offline examples and scripted tests are not live AI evidence.
 
 ## Professor review: run the live app
 
@@ -14,10 +18,10 @@ Pawgress runs **locally on the reviewer's computer**. The GitHub repository cont
 
 ### 1. Clone, install, and open the app
 
-On macOS or Linux, open a terminal and run the app branch documented in this repository (if it has since been merged, the default branch works too):
+On macOS or Linux, open a terminal and run:
 
 ```bash
-git clone --branch qi/streamlit-app-assets --single-branch https://github.com/milinkway64/Pawgress.git
+git clone https://github.com/milinkway-create/Pawgress.git
 cd Pawgress
 python3 -m venv .venv
 source .venv/bin/activate
@@ -27,7 +31,7 @@ python -m streamlit run app.py
 
 Leave this terminal open. Open the URL printed by Streamlit (normally `http://localhost:8501`) in a browser. To stop the app, press **Control+C** in its terminal. If already cloned, first `cd` into the existing repository folder, then run the commands beginning with `python3 -m venv .venv`; create `.venv` only if it does not already exist.
 
-If the repository is private, the professor needs access to it before cloning. For a repository already cloned on another branch, run `git fetch origin` and `git switch qi/streamlit-app-assets` before installing dependencies. After the app is merged into `main`, reviewers can clone or switch to the updated `main` branch instead. The app requires the whole repository, including `ui_backend.py` and `assets/`.
+If the repository is private, the professor needs access to it before cloning. For this revision before merge, switch to `codex/week9-demo` after cloning. After merge, use `main`. The app requires the whole repository, including `ui_backend.py` and `assets/`.
 
 On Windows, create the environment with `py -3.11 -m venv .venv`, then activate it with `.venv\Scripts\Activate.ps1` in PowerShell. The remaining `python -m ...` commands are the same.
 
@@ -101,7 +105,7 @@ Settings can be changed in the app. These environment variables override the cor
 | `PAWGRESS_MODEL` | `qwen3:4b` | Installed model used for planning and project chat. |
 | `PAWGRESS_TIMEZONE` | `America/Los_Angeles` | IANA time zone for calendar checks and displayed session times. |
 
-Plans and task/focus records use the existing team tables. `ui_backend.py` adds one namespaced key/value table, `pawgress_ui_state`, for UI preferences, chat, rewards, active timers, and save receipts. It does not alter the team tables. See [Qi's integration notes](docs/qi-integration.md) for the exact contracts.
+Plans and task/focus records use the existing team tables. `ui_backend.py` adds one namespaced key/value table, `pawgress_ui_state`, for UI preferences, chat, rewards, active timers, and save receipts. It does not alter the team tables. See [Qi's integration notes](docs/integration.md) for the exact contracts.
 
 ### Runtime data format
 
@@ -113,7 +117,7 @@ Plans and task/focus records use the existing team tables. `ui_backend.py` adds 
 | Focus session | `id`, `project_id`, `task_id`, `started_at`, `ended_at`, `duration_seconds` | `task_id` refers to a task. |
 | Progress result | `status`, `reason`, `as_of`, `total_tasks`, `completed_tasks`, `percent_complete` | Calculated from the project's saved tasks when requested; not a separate SQLite table. |
 
-SQLite assigns IDs when rows are saved. Project, milestone, and task dates use `YYYY-MM-DD`; a task is due no later than its milestone, and a milestone no later than the project deadline. Task statuses are `not_started`, `in_progress`, `blocked`, and `done`. Progress statuses are `on_track`, `at_risk`, `behind`, and `insufficient_data` when no tasks have been saved. These are transparent date/task rules, not a trained risk predictor. `schemas.py` contains the team's original simple objects; the runtime SQLite focus record stores UTC start/end times and seconds rather than the earlier `duration_time` field in minutes.
+SQLite assigns IDs when rows are saved. Project, milestone, and task dates use `YYYY-MM-DD`; a task is due no later than its milestone, and a milestone no later than the project deadline. Task statuses are `not_started`, `in_progress`, `blocked`, and `done`. Progress statuses are `on_track`, `at_risk`, `behind`, and `insufficient_data` when no tasks have been saved. These are transparent date/task rules, not a trained risk predictor. `schemas.py` documents typed SQLite row contracts. Focus records store UTC start/end times and duration in seconds.
 
 Do not commit personal database files, `.env`, `.streamlit/secrets.toml`, or downloaded model/runtime files. Artwork is included in `assets/`; no image-generation service is called while the app runs. See [asset provenance and state mapping](assets/README.md).
 

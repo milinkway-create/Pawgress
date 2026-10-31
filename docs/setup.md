@@ -35,7 +35,7 @@
 需要 Python 3.11 或更新版本。新电脑直接获取团队主分支：
 
 ```bash
-git clone --branch main https://github.com/milinkway64/Pawgress.git
+git clone --branch main https://github.com/milinkway-create/Pawgress.git
 cd Pawgress
 python3 -m venv .venv
 source .venv/bin/activate
