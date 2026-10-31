@@ -108,7 +108,6 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 .pg-scene .pg-treat {width:23%; height:27%; right:1%; bottom:3%; z-index:3;}
 .pg-focus-clock {font-variant-numeric:tabular-nums; font-size:2.7rem; line-height:1.3;
   color:#2c506e; letter-spacing:-.055em; font-weight:450; margin:.4rem 0;}
-.pg-empty {padding:1.2rem 0; color:var(--pg-muted); font-size:.9rem;}
 .pg-task-meta {color:#7c91a6; font-size:.75rem; line-height:1.5;}
 .pg-timeline {border-left:2px solid #e2ecf5; margin:.6rem 0 .6rem .3rem; padding-left:1rem;}
 .pg-timeline-item {position:relative; padding:0 0 1rem .2rem;}

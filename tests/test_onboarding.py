@@ -1,18 +1,14 @@
 """Fresh downloads show the product without inventing saved work or model output."""
 
-from datetime import date, timedelta
-from pathlib import Path
 import sqlite3
+from datetime import date, timedelta
 
 import pytest
-from streamlit.testing.v1 import AppTest
 
-import agent_demo.agent as agent
+import agent
 import planner
+from tests.helpers import button, run_app
 from ui_backend import Workspace
-
-
-APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
 @pytest.fixture
@@ -29,16 +25,6 @@ def empty_workspace(monkeypatch, tmp_path):
     return Workspace(path)
 
 
-def run_app():
-    app = AppTest.from_file(APP, default_timeout=20).run()
-    assert not app.exception
-    return app
-
-
-def button(app, label):
-    return next(item for item in app.button if item.label == label)
-
-
 def rendered_text(app):
     return "\n".join(
         str(item.value)
@@ -51,7 +37,9 @@ def test_fresh_install_preview_is_visible_offline_and_does_not_create_work(empty
     app = run_app()
     saved_settings = empty_workspace.settings()
     for room in ("Inside", "Outside"):
-        next(item for item in app.get("button_group") if item.key == "preview_room").set_value(room).run()
+        next(item for item in app.get("button_group") if item.key == "preview_room").set_value(
+            room
+        ).run()
         assert not app.exception
         text = rendered_text(app)
         assert "Example preview" in text
@@ -121,10 +109,20 @@ def test_example_preview_keeps_existing_review_and_explicit_save_boundary(empty_
 def test_new_browser_session_uses_saved_project_instead_of_preview(empty_workspace):
     due = (date.today() + timedelta(days=20)).isoformat()
     project_id = empty_workspace.save_plan(
-        "Publish three finished case studies.", due,
-        {"milestones": [{"title": "Publish the portfolio", "due_date": due,
-                          "tasks": [{"title": "Write the case studies", "due_date": due}]}]},
-        title="My actual portfolio", source="ai", draft_token="onboarding-existing-project",
+        "Publish three finished case studies.",
+        due,
+        {
+            "milestones": [
+                {
+                    "title": "Publish the portfolio",
+                    "due_date": due,
+                    "tasks": [{"title": "Write the case studies", "due_date": due}],
+                }
+            ]
+        },
+        title="My actual portfolio",
+        source="ai",
+        draft_token="onboarding-existing-project",
     )
     before = empty_workspace.snapshot(project_id)
     app = run_app()

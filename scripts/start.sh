@@ -15,7 +15,7 @@ import importlib.util
 import sys
 if sys.version_info < (3, 11):
     raise SystemExit("Pawgress needs Python 3.11 or newer. See docs/setup.md for setup.")
-missing = [name for name in ("streamlit", "ollama") if importlib.util.find_spec(name) is None]
+missing = [name for name in ("streamlit",) if importlib.util.find_spec(name) is None]
 if missing:
     raise SystemExit("Install application dependencies first: python -m pip install -r requirements.txt")
 PY

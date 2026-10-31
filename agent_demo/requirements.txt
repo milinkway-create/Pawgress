@@ -1,2 +1,0 @@
-# No third-party Python dependencies. Uses the Ollama HTTP API via urllib.
-# Install and run Ollama separately. Python 3.9 or newer.
