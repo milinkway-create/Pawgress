@@ -29,6 +29,7 @@ def verify_plan(plan, *, deadline, as_of, client, model):
             schedule_reader=lambda value: ws.schedule_reader(value, as_of=as_of),
             client=client,
             model=model,
+            fast_context=False,
         )
         schedule = result.get("schedule") or {}
         checks = {

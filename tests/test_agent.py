@@ -14,6 +14,11 @@ from agent import (
 )
 
 
+def _ask_tool_agent(*args, **kwargs):
+    """These tests explicitly exercise the course tool-use protocol."""
+    return ask_project_agent(*args, fast_context=False, **kwargs)
+
+
 def tool_request(project="at-risk", name="check_schedule", arguments=None):
     return {
         "role": "assistant",
@@ -92,7 +97,7 @@ class AgentTests(unittest.TestCase):
             tool_request(), {"role": "assistant", "content": "Demo snapshot: at risk."}
         )
         reader = Mock(side_effect=fixture_schedule_reader)
-        result = ask_project_agent(
+        result = _ask_tool_agent(
             "at-risk", "How are we doing?", client=client, schedule_reader=reader
         )
         reader.assert_called_once_with("at-risk")
@@ -106,7 +111,7 @@ class AgentTests(unittest.TestCase):
         reader = Mock()
         client = ScriptedClient({"role": "assistant", "content": "Everything is on track!"})
         with self.assertRaises(AgentError) as caught:
-            ask_project_agent("at-risk", "status?", client=client, schedule_reader=reader)
+            _ask_tool_agent("at-risk", "status?", client=client, schedule_reader=reader)
         self.assertEqual(caught.exception.code, "tool_call_required")
         reader.assert_not_called()
 
@@ -121,7 +126,7 @@ class AgentTests(unittest.TestCase):
             with self.subTest(request=request):
                 reader = Mock()
                 with self.assertRaises(AgentError):
-                    ask_project_agent(
+                    _ask_tool_agent(
                         "at-risk", "status?", client=ScriptedClient(request), schedule_reader=reader
                     )
                 reader.assert_not_called()
@@ -131,13 +136,13 @@ class AgentTests(unittest.TestCase):
             tool_request(arguments='{"project_id":"at-risk"}'),
             {"role": "assistant", "content": "Demo snapshot: at risk."},
         )
-        self.assertTrue(ask_project_agent("at-risk", "status?", client=client)["tool_ok"])
+        self.assertTrue(_ask_tool_agent("at-risk", "status?", client=client)["tool_ok"])
 
     def test_missing_project_error_reaches_model(self):
         client = ScriptedClient(
             tool_request(project="missing"), {"role": "assistant", "content": "Project not found."}
         )
-        result = ask_project_agent("missing", "status?", client=client)
+        result = _ask_tool_agent("missing", "status?", client=client)
         self.assertFalse(result["tool_ok"])
         self.assertIsNone(result["schedule"])
         self.assertEqual(
@@ -148,15 +153,13 @@ class AgentTests(unittest.TestCase):
     def test_model_failure_preserves_tool_evidence(self):
         client = ScriptedClient(tool_request(), AgentError("model_timeout", "Timeout"))
         with self.assertRaises(AgentError) as caught:
-            ask_project_agent("at-risk", "status?", client=client)
+            _ask_tool_agent("at-risk", "status?", client=client)
         self.assertEqual(len(caught.exception.activity), 2)
 
     def test_empty_or_repeated_tool_answer_rejected(self):
         for final in [{"role": "assistant", "content": " "}, tool_request()]:
             with self.subTest(final=final), self.assertRaises(AgentError):
-                ask_project_agent(
-                    "at-risk", "status?", client=ScriptedClient(tool_request(), final)
-                )
+                _ask_tool_agent("at-risk", "status?", client=ScriptedClient(tool_request(), final))
 
     def test_snapshot_is_read_fresh_for_each_question(self):
         snapshot = fixture_schedule_reader("at-risk")
@@ -169,13 +172,13 @@ class AgentTests(unittest.TestCase):
             client = ScriptedClient(
                 tool_request(), {"role": "assistant", "content": "Test response"}
             )
-            result = ask_project_agent("at-risk", "status?", client=client, schedule_reader=reader)
+            result = _ask_tool_agent("at-risk", "status?", client=client, schedule_reader=reader)
             self.assertEqual(result["schedule"]["status"], status)
 
     def test_blank_question_rejected_before_model_call(self):
         client = ScriptedClient()
         with self.assertRaises(AgentError):
-            ask_project_agent("at-risk", " ", client=client)
+            _ask_tool_agent("at-risk", " ", client=client)
         self.assertEqual(client.requests, [])
 
 
@@ -196,9 +199,7 @@ class ConversationTests(unittest.TestCase):
         client = ScriptedClient(
             tool_request(), {"role": "assistant", "content": "Demo snapshot: at risk."}
         )
-        result = ask_project_agent(
-            "at-risk", "What about that task?", history=history, client=client
-        )
+        result = _ask_tool_agent("at-risk", "What about that task?", history=history, client=client)
         messages = client.requests[0]["messages"]
         self.assertEqual(len(messages), 14)
         self.assertEqual(messages[1], {"role": "user", "content": "old 4"})
@@ -222,5 +223,5 @@ class NextTaskTests(unittest.TestCase):
 
     def test_demo_disclosure_does_not_depend_on_model_compliance(self):
         client = ScriptedClient(tool_request(), {"role": "assistant", "content": "At risk."})
-        answer = ask_project_agent("at-risk", "status?", client=client)["answer"]
+        answer = _ask_tool_agent("at-risk", "status?", client=client)["answer"]
         self.assertTrue(answer.startswith("Demo snapshot (synthetic data):"))

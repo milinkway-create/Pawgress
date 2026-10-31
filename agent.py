@@ -196,7 +196,7 @@ User: 今天很累，只能做20分钟
 Assistant: **先做一小步**\n今天先挑一个未完成任务，花15分钟做一个粗稿，再休息。哪里最卡？
 User: can u move my ddl to friday?
 Assistant: **Change your deadline**\nOpen Manage project, choose Friday under Project
-deadline, then Save project dates. Adjust milestone/task dates there if needed.
+deadline, then Save project changes. Adjust milestone/task dates there if needed.
 I haven't changed anything through chat.
 """
 
@@ -284,13 +284,13 @@ def ask_project_agent(
     client=None,
     model=None,
     history=None,
-    fast_context=False,
+    fast_context=True,
     on_token=None,
 ) -> dict[str, Any]:
     """Read-only project chat with visible evidence.
 
     fast_context=True supplies fresh validated context in one streamed request.
-    The default retains the two-request tool protocol for CLI/course evaluations.
+    fast_context=False explicitly selects the two-request course tool evaluation.
 
     Returns answer, activity, schedule, model, elapsed_seconds, and mode.
     Raises AgentError on connection/protocol failures; never silently uses a fake model.

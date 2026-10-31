@@ -8,7 +8,7 @@
 git clone https://github.com/milinkway-create/Pawgress.git
 cd Pawgress
 # PR 合并前查看本轮修改：
-git switch codex/chat-project-controls
+git switch codex/existing-project-editor
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -87,8 +87,25 @@ python -m scripts.demo_minyun_storage --show
 
 在已保存项目顶部展开 **Manage project · edit dates or delete**：
 
-- 修改 **Project deadline**，点击 **Save project dates**。
-- 如果截止日期提前，展开 **Milestone and task dates**，一起调整冲突的阶段/任务日期再保存。系统检查日期一致性，但不平均分配或自动挪动日期。
+- 修改 **Project deadline**，点击 **Save project changes**。
+- 如果截止日期提前，展开 **Edit milestones and tasks**，一起调整冲突的阶段/任务日期再保存。系统检查日期一致性，但不平均分配或自动挪动日期。
 - 删除项目：勾选永久删除确认，再点击 **Delete project**。会删除该项目的任务、聊天、奖励、专注记录及正在运行的专注计时；其他项目不受影响。
 
 聊天只提供建议，改日期和删除必须通过上述按钮操作。
+
+## 已安装旧版本：更新并打开现有项目编辑
+
+GitHub 合并不会自动更新你电脑上正在运行的程序。先在运行 Streamlit 的终端按 **Ctrl+C**，再在原来项目目录执行：
+
+```bash
+git switch main
+git pull --ff-only
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
+```
+
+不要换数据库路径或删除数据库。打开 **Settings**，确认版本为 **2026.10.31.1**。如果仍看到旧聊天输入提示或 `The model must request exactly one schedule tool`，先确认启动的是刚更新的目录。
+
+在左侧选择一个已有项目，点击 **Edit selected project**（或 **Edit project** 导航）。可修改项目名、目标、开始日期、截止日期；展开 **Edit milestones and tasks** 可修改现有阶段/任务的文字和日期，点击 **Save project changes**。旧数据库和没有开始日期的旧项目也可编辑。更改目标不会自动重新生成计划；进度、专注记录和奖励保留。
+
+再次点击同一个未回复的问题会重试，不新增相同的用户气泡。旧聊天记录里的连续重复用户气泡只合并显示，原记录不删除。

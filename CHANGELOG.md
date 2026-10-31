@@ -1,5 +1,15 @@
 # Changelog
 
+## Existing-project editor and default chat fix — 2026-10-30
+
+- Make one-request verified-context chat the default agent mode, removing the model-tool-request prerequisite from normal callers. Keep course tool-protocol evaluations explicit.
+- Treat repeated identical unanswered questions as retries; avoid duplicate saved messages and collapse legacy repeated user bubbles for display.
+- Add a visible Edit selected project action and dedicated Edit project navigation page. Edit name, goal, start/deadline, existing milestone titles/reasons/dates and task titles/dates.
+- Validate and save canonical records plus display name atomically; preserve IDs, completion timestamps/statuses, focus history, rewards and chat. Keep date-only callers compatible with the same validation/write implementation.
+- Add Settings version 2026.10.31.1 and exact update/restart instructions, because merging GitHub code does not update an already-running local app.
+
+Validation: 123 tests plus 10 unittest subtests passed locally; Ruff lint/format and diff checks passed. Click-through tests cover editing old and completed projects, restart persistence, outage retries and atomic rollback.
+
 ## Streamed chat and project controls — 2026-10-30
 
 - Use fresh validated project context in one streamed UI chat request, removing the extra model tool-request round trip. Keep the original tool protocol for CLI/course evaluation.

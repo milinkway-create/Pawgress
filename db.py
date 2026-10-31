@@ -285,56 +285,95 @@ class PawgressDB:
         ).fetchone()
         return dict(row) if row else None
 
-    def update_project_dates(self, project_id, deadline, *, milestone_dates=None, task_dates=None):
-        """Validate the entire edited timeline, then update dates without replacing records."""
-        deadline = calendar_day(deadline, "Project deadline").isoformat()
-        milestone_dates = {} if milestone_dates is None else milestone_dates
-        task_dates = {} if task_dates is None else task_dates
-        if not isinstance(milestone_dates, dict) or not isinstance(task_dates, dict):
-            raise ValueError("Timeline changes must be dictionaries keyed by saved IDs.")
+    def update_project(
+        self,
+        project_id,
+        *,
+        goal=None,
+        deadline=None,
+        start_date=...,
+        milestone_changes=None,
+        task_changes=None,
+    ):
+        """Edit existing content/dates in place; validate everything before any write."""
+        milestone_changes = {} if milestone_changes is None else milestone_changes
+        task_changes = {} if task_changes is None else task_changes
+        if not isinstance(milestone_changes, dict) or not isinstance(task_changes, dict):
+            raise ValueError("Project changes must be dictionaries keyed by saved IDs.")
         with self.transaction():
             snapshot = self.get_project_snapshot(project_id)
+            project = snapshot["project"]
+            goal = required_text(project["goal"] if goal is None else goal, "Goal")
+            deadline = calendar_day(
+                project["deadline"] if deadline is None else deadline, "Project deadline"
+            ).isoformat()
+            start_date = project.get("start_date") if start_date is ... else start_date
+            _, start = planning_window(deadline, start_date)
             milestones, tasks = snapshot["milestones"], snapshot["tasks"]
-            if milestone_dates.keys() - {m["id"] for m in milestones} or task_dates.keys() - {
+            if milestone_changes.keys() - {m["id"] for m in milestones} or task_changes.keys() - {
                 t["id"] for t in tasks
             }:
-                raise ValueError("Only dates in the selected project can be edited.")
+                raise ValueError("Only records in the selected project can be edited.")
+            for changes in task_changes.values():
+                if not isinstance(changes, dict) or changes.keys() - {"title", "due_date"}:
+                    raise ValueError("Task changes may contain only title and due_date.")
             edited = []
             for milestone in milestones:
-                changes = milestone_dates.get(milestone["id"], {})
-                if not isinstance(changes, dict) or changes.keys() - {"start_date", "due_date"}:
-                    raise ValueError("Milestone changes may contain only start_date and due_date.")
+                changes = milestone_changes.get(milestone["id"], {})
+                if not isinstance(changes, dict) or changes.keys() - {
+                    "title",
+                    "start_date",
+                    "due_date",
+                    "rationale",
+                }:
+                    raise ValueError(
+                        "Milestone changes may contain only title, dates and rationale."
+                    )
                 edited.append(
                     {
                         **milestone,
                         **changes,
                         "tasks": [
-                            {**task, "due_date": task_dates.get(task["id"], task["due_date"])}
+                            {**task, **task_changes.get(task["id"], {})}
                             for task in tasks
                             if task["milestone_id"] == milestone["id"]
                         ],
                     }
                 )
-            clean = prepare_milestones(
-                edited,
-                deadline,
-                start_date=snapshot["project"].get("start_date"),
-                reset_status=True,
-            )
+            clean = prepare_milestones(edited, deadline, start_date=start, reset_status=True)
             self.connection.execute(
-                "UPDATE projects SET deadline = ? WHERE id = ?", (deadline, project_id)
+                "UPDATE projects SET goal = ?, deadline = ?, start_date = ? WHERE id = ?",
+                (goal, deadline, start.isoformat() if start else None, project_id),
             )
             for milestone, phase in zip(edited, clean):
                 self.connection.execute(
-                    "UPDATE milestones SET start_date = ?, due_date = ? WHERE id = ? AND project_id = ?",
-                    (phase.get("start_date"), phase["due_date"], milestone["id"], project_id),
+                    "UPDATE milestones SET title = ?, start_date = ?, due_date = ?, rationale = ? WHERE id = ? AND project_id = ?",
+                    (
+                        phase["title"],
+                        phase.get("start_date"),
+                        phase["due_date"],
+                        phase.get("rationale"),
+                        milestone["id"],
+                        project_id,
+                    ),
                 )
                 for task, validated in zip(milestone["tasks"], phase["tasks"]):
                     self.connection.execute(
-                        "UPDATE tasks SET due_date = ? WHERE id = ? AND project_id = ?",
-                        (validated["due_date"], task["id"], project_id),
+                        "UPDATE tasks SET title = ?, due_date = ? WHERE id = ? AND project_id = ?",
+                        (validated["title"], validated["due_date"], task["id"], project_id),
                     )
         return self.get_project(project_id)
+
+    def update_project_dates(self, project_id, deadline, *, milestone_dates=None, task_dates=None):
+        """Backward-compatible date-only entry point over the same edit transaction."""
+        if task_dates is not None and not isinstance(task_dates, dict):
+            raise ValueError("Timeline changes must be dictionaries keyed by saved IDs.")
+        return self.update_project(
+            project_id,
+            deadline=deadline,
+            milestone_changes=milestone_dates,
+            task_changes={key: {"due_date": value} for key, value in (task_dates or {}).items()},
+        )
 
     def delete_project(self, project_id):
         """Delete one project and its dependent rows through SQLite foreign keys."""
