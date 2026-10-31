@@ -22,7 +22,7 @@ from db import DEFAULT_DB_PATH, PawgressDB
 from model_client import DEFAULT_HOST, DEFAULT_MODEL, normalize_host
 from planner import milestone_preference, validate_plan
 from progress import assess_progress
-from validation import calendar_day, utc_timestamp
+from validation import calendar_day, required_text, utc_timestamp
 
 _UI_LOCK = RLock()
 _DEFAULT_SETTINGS = {
@@ -179,6 +179,16 @@ class Workspace:
                 self._put(db, key, {"project_id": project_id, "fingerprint": fingerprint})
             return project_id
 
+    def update_project(self, project_id, *, title=None, **changes):
+        """Save existing canonical records and display name in one transaction."""
+        if title is not None:
+            title = required_text(title, "Project name")
+        with self._write() as db:
+            project = db.update_project(project_id, **changes)
+            if title is not None:
+                self._put(db, f"project:{project_id}:title", title)
+            return project
+
     def update_project_dates(self, project_id, deadline, *, milestone_dates=None, task_dates=None):
         with self._write() as db:
             return db.update_project_dates(
@@ -267,6 +277,13 @@ class Workspace:
             self._project(db, project_id)
             key = f"project:{project_id}:chat"
             history = self._get(db, key, [])
+            if (
+                role == "user"
+                and history
+                and history[-1]["role"] == "user"
+                and history[-1]["content"] == message["content"]
+            ):
+                return history[-1]
             history.append(message)
             self._put(db, key, history)
         return message

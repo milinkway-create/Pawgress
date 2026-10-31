@@ -13,6 +13,8 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 
 ## Verification
 
+The existing-project editor revision passed 123 tests plus 10 subtests and makes context chat the default, retains explicit course tool-protocol evaluation, deduplicates unanswered retries and adds full saved-content/date editing. Tests include legacy null-date projects, restart persistence, completed-task preservation, invalid/foreign-record rejection and metadata-failure rollback.
+
 The chat/project-controls revision passed 116 tests plus 10 subtests and adds a one-request streamed UI path, free-form prompt guidance, bold headings, atomic timeline edits and confirmed deletion. New tests cover Streamlit typing, token streaming, truncation, deadline preservation, deletion isolation and rollback. Live small-model evidence records both latency and remaining language/status failures; protocol success is not understanding accuracy.
 
 The milestone-detail revision passed 103 tests plus 10 subtests and adds user-selected count ranges and response budgets, with automated coverage for bounds, model correction and UI/persistence. Existing live latency reports remain earlier measurements, not timings for High/maximum detail.

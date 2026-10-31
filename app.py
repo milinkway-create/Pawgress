@@ -29,6 +29,7 @@ from planner import (
 from ui_backend import Workspace
 
 ROOT = Path(__file__).resolve().parent
+APP_VERSION = "2026.10.31.1"
 STATUS_LABELS = {
     "not_started": "To do",
     "in_progress": "In progress",
@@ -502,24 +503,50 @@ def project_summary(snapshot: dict, assessment: dict) -> None:
             )
 
 
-def manage_project(snapshot: dict) -> None:
+def manage_project(snapshot: dict, *, expanded=False) -> None:
     project = snapshot["project"]
     project_id = project["id"]
-    with st.expander("Manage project · edit dates or delete"):
-        st.markdown("**Project deadline**")
+    with st.expander("Manage project · edit details, dates or delete", expanded=expanded):
+        st.markdown("**Edit existing project**")
         st.caption(
-            "Change the deadline below. Expand timeline dates if milestones or tasks also need new dates. Dates are saved together; existing progress is preserved."
+            "Edit the saved project below, then save your changes. Completion, focus history and rewards are preserved. Changing the goal edits its description; it does not generate a new plan."
         )
         with st.form(f"project_dates_{project_id}"):
+            title = st.text_input(
+                "Project name",
+                value=project["display_name"],
+                key=f"edit_title_{project_id}",
+                max_chars=100,
+            )
+            goal = st.text_area(
+                "Project goal", value=project["goal"], key=f"edit_goal_{project_id}", max_chars=3000
+            )
+            project_start = st.date_input(
+                "Project start date",
+                value=date.fromisoformat(project["start_date"])
+                if project.get("start_date")
+                else None,
+                key=f"edit_start_{project_id}",
+            )
             deadline = st.date_input(
                 "Project deadline",
                 value=date.fromisoformat(project["deadline"]),
                 key=f"edit_deadline_{project_id}",
             )
-            milestone_dates, task_dates = {}, {}
-            with st.expander("Milestone and task dates"):
+            milestone_changes, task_changes = {}, {}
+            with st.expander("Edit milestones and tasks"):
                 for phase in snapshot["milestones"]:
                     st.markdown(f"**{escape(phase['title'])}**")
+                    phase_title = st.text_input(
+                        "Milestone title",
+                        value=phase["title"],
+                        key=f"edit_phase_title_{project_id}_{phase['id']}",
+                    )
+                    rationale = st.text_input(
+                        "Timing reason",
+                        value=phase.get("rationale") or "",
+                        key=f"edit_phase_reason_{project_id}_{phase['id']}",
+                    )
                     start, end = st.columns(2)
                     phase_start = start.date_input(
                         f"Start · {phase['title']}",
@@ -533,24 +560,38 @@ def manage_project(snapshot: dict) -> None:
                         value=date.fromisoformat(phase["due_date"]),
                         key=f"edit_phase_end_{project_id}_{phase['id']}",
                     )
-                    milestone_dates[phase["id"]] = {
+                    milestone_changes[phase["id"]] = {
+                        "title": phase_title,
+                        "rationale": rationale.strip() or None,
                         "start_date": phase_start,
                         "due_date": phase_end,
                     }
                     for task in snapshot["tasks"]:
                         if task["milestone_id"] == phase["id"]:
-                            task_dates[task["id"]] = st.date_input(
+                            task_title = st.text_input(
+                                "Task title",
+                                value=task["title"],
+                                key=f"edit_task_title_{project_id}_{task['id']}",
+                            )
+                            task_due = st.date_input(
                                 f"Due · {task['title']}",
                                 value=date.fromisoformat(task["due_date"]),
                                 key=f"edit_task_due_{project_id}_{task['id']}",
                             )
-            save = st.form_submit_button("Save project dates")
+                            task_changes[task["id"]] = {"title": task_title, "due_date": task_due}
+            save = st.form_submit_button("Save project changes", type="primary")
         if save:
             try:
-                workspace().update_project_dates(
-                    project_id, deadline, milestone_dates=milestone_dates, task_dates=task_dates
+                workspace().update_project(
+                    project_id,
+                    title=title,
+                    goal=goal,
+                    start_date=project_start,
+                    deadline=deadline,
+                    milestone_changes=milestone_changes,
+                    task_changes=task_changes,
                 )
-                notice("Project dates saved. Your progress and chat now use the updated timeline.")
+                notice("Project changes saved. Your progress and chat now use the updated project.")
                 st.rerun()
             except (ValueError, KeyError, sqlite3.Error) as error:
                 display_error(error)
@@ -920,6 +961,7 @@ def settings_page() -> None:
             except ModelError as error:
                 display_error(error)
         st.caption("Dog companion · current release. More companions can join later.")
+        st.caption(f"Pawgress version {APP_VERSION} · streamed chat and existing-project editor")
 
 
 def chat_panel(project_id: int | None) -> None:
@@ -938,7 +980,16 @@ def chat_panel(project_id: int | None) -> None:
                         if project_id
                         else "Start with a goal and save your plan. Then we can check your real progress together."
                     )
+            previous = None
             for message in history:
+                if (
+                    message["role"] == "user"
+                    and previous
+                    and previous["role"] == "user"
+                    and previous["content"] == message["content"]
+                ):
+                    continue
+                previous = message
                 with st.chat_message(
                     message["role"],
                     avatar=str(ROOT / "assets" / "logo.png")
@@ -976,6 +1027,8 @@ def chat_panel(project_id: int | None) -> None:
             if st.button("Retry last message", key=f"retry_{project_id}"):
                 prompt, retry = last_error["prompt"], True
         if prompt and project_id:
+            if history and history[-1]["role"] == "user" and history[-1]["content"] == prompt:
+                retry = True
             if not retry:
                 ws.append_chat(project_id, "user", prompt)
             try:
@@ -1056,7 +1109,7 @@ def sidebar(projects: list[dict]) -> int | None:
         st.html(f'<div class="pg-brand"><img src="{asset("logo.png")}" alt="">pawgress</div>')
         st.radio(
             "Your space",
-            ["Overview", "Timeline", "My companion", "Settings"],
+            ["Overview", "Timeline", "Edit project", "My companion", "Settings"],
             key="navigation",
             label_visibility="collapsed",
         )
@@ -1088,6 +1141,14 @@ def sidebar(projects: list[dict]) -> int | None:
             st.session_state.pending_project = None
             st.session_state.pending_nav = "Overview"
             st.rerun()
+        if st.button(
+            "Edit selected project",
+            width="stretch",
+            icon=":material/edit:",
+            disabled=selected is None or "draft" in st.session_state,
+        ):
+            st.session_state.pending_nav = "Edit project"
+            st.rerun()
         active = workspace().active_focus()
         if active:
             st.caption("A focus session is running. Your timer survives page refreshes.")
@@ -1117,6 +1178,7 @@ def main() -> None:
         title = {
             "Overview": "Your next step, made clear.",
             "Timeline": "A clear path, with room to grow.",
+            "Edit project": "Make this project work for you.",
             "My companion": "A little place to call home.",
             "Settings": "Your workspace, your pace.",
         }[navigation]
@@ -1141,9 +1203,13 @@ def main() -> None:
                     welcome_preview()
             else:
                 snapshot = ws.snapshot(selected)
-                manage_project(snapshot)
+                manage_project(snapshot, expanded=navigation == "Edit project")
                 assessment = ws.assessment(selected, as_of=local_today())
-                if navigation == "Overview":
+                if navigation == "Edit project":
+                    st.caption(
+                        "Your saved work stays in this project. Use Overview or Timeline to return after editing."
+                    )
+                elif navigation == "Overview":
                     project_summary(snapshot, assessment)
                     task_panel(snapshot)
                     focus_panel(selected)

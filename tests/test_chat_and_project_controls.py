@@ -198,7 +198,7 @@ def test_streamlit_edit_deadline_and_delete_project(saved_workspace):
     app = run_app()
     later = date.today() + timedelta(days=25)
     app.date_input(key=f"edit_deadline_{pid}").set_value(later)
-    button(app, "Save project dates").click().run()
+    button(app, "Save project changes").click().run()
     assert not app.exception
     assert ws.snapshot(pid)["project"]["deadline"] == later.isoformat()
     assert button(app, "Delete project").disabled
@@ -252,3 +252,136 @@ def test_streamlit_natural_sentence_streams_and_saves_one_reply(saved_workspace,
     assert history[1]["content"].startswith("**Small step**")
     assert history[1]["activity"]["model_requests"] == 1
     assert ws.snapshot(pid) == before
+
+
+def test_default_chat_no_longer_requires_a_model_tool_request():
+    client = StreamingClient()
+    result = ask_project_agent("at-risk", "what should i focus on?", client=client)
+    assert result["mode"] == "verified_context_chat"
+    assert result["model_requests"] == 1
+    assert client.requests[0]["tools"] == []
+
+
+def test_existing_project_editor_changes_content_dates_and_survives_restart(saved_workspace):
+    ws, pid = saved_workspace
+    task = ws.snapshot(pid)["tasks"][0]
+    phase = ws.snapshot(pid)["milestones"][0]
+    ws.update_task(pid, task["id"], "done")
+    before = ws.snapshot(pid)
+    rewards = ws.companion(pid)
+    app = run_app()
+    button(app, "Edit selected project").click().run()
+    assert not app.exception
+    assert app.radio(key="navigation").value == "Edit project"
+    app.text_input(key=f"edit_title_{pid}").set_value("Revised campaign")
+    app.text_area(key=f"edit_goal_{pid}").set_value("Launch the revised campaign with no meetings")
+    app.text_input(key=f"edit_phase_title_{pid}_{phase['id']}").set_value("Prepare campaign")
+    app.text_input(key=f"edit_phase_reason_{pid}_{phase['id']}").set_value("Write and check copy")
+    app.text_input(key=f"edit_task_title_{pid}_{task['id']}").set_value("Write campaign copy")
+    later = date.today() + timedelta(days=25)
+    app.date_input(key=f"edit_deadline_{pid}").set_value(later)
+    button(app, "Save project changes").click().run()
+    assert not app.exception
+    saved = Workspace(ws.path).snapshot(pid)
+    assert saved["project"]["display_name"] == "Revised campaign"
+    assert saved["project"]["goal"] == "Launch the revised campaign with no meetings"
+    assert saved["project"]["deadline"] == later.isoformat()
+    assert saved["milestones"][0]["title"] == "Prepare campaign"
+    assert saved["tasks"][0]["title"] == "Write campaign copy"
+    assert saved["tasks"][0]["id"] == task["id"]
+    assert saved["tasks"][0]["status"] == "done"
+    assert saved["tasks"][0]["completed_at"] == before["tasks"][0]["completed_at"]
+    assert ws.companion(pid) == rewards
+    assert ws.schedule_reader(str(pid))["project_goal"] == saved["project"]["goal"]
+    reloaded = run_app()
+    assert reloaded.text_input(key=f"edit_title_{pid}").value == "Revised campaign"
+
+
+def test_legacy_project_without_start_dates_can_be_edited(tmp_path, monkeypatch):
+    path = tmp_path / "legacy.sqlite3"
+    monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
+    due = date.today() + timedelta(days=20)
+    with PawgressDB(path) as db:
+        pid = db.create_project_with_plan(
+            "Legacy goal",
+            due,
+            [
+                {
+                    "title": "Legacy phase",
+                    "due_date": due,
+                    "tasks": [{"title": "Legacy task", "due_date": due}],
+                }
+            ],
+        )
+    app = run_app()
+    button(app, "Edit selected project").click().run()
+    app.text_input(key=f"edit_title_{pid}").set_value("Renamed legacy project")
+    button(app, "Save project changes").click().run()
+    assert not app.exception
+    project = Workspace(path).snapshot(pid)["project"]
+    assert project["display_name"] == "Renamed legacy project"
+    assert project["start_date"] is None
+
+
+def test_content_edits_roll_back_with_invalid_dates_and_foreign_records(saved_workspace):
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+    with pytest.raises(ValueError):
+        ws.update_project(
+            pid, title="Should not save", goal="Should not save", deadline=date.today()
+        )
+    assert ws.snapshot(pid) == before
+    with pytest.raises(ValueError, match="selected project"):
+        ws.update_project(pid, title="Should not save", task_changes={99999: {"title": "Foreign"}})
+    assert ws.snapshot(pid) == before
+    with pytest.raises(ValueError, match="nonempty"):
+        ws.update_project(pid, goal="   ")
+    assert ws.snapshot(pid) == before
+
+
+def test_editor_metadata_failure_rolls_back_canonical_changes(saved_workspace, monkeypatch):
+    import sqlite3
+
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+
+    def fail(*args):
+        raise sqlite3.OperationalError("Injected metadata failure")
+
+    monkeypatch.setattr(ws, "_put", fail)
+    with pytest.raises(sqlite3.OperationalError):
+        ws.update_project(pid, title="New name", goal="New goal")
+    assert ws.snapshot(pid) == before
+
+
+def test_identical_unanswered_chat_messages_are_not_duplicated(saved_workspace):
+    ws, pid = saved_workspace
+    first = ws.append_chat(pid, "user", "What next?")
+    second = ws.append_chat(pid, "user", "What next?")
+    assert first == second
+    assert len(ws.chat_history(pid)) == 1
+    ws.append_chat(pid, "assistant", "Write a draft")
+    ws.append_chat(pid, "user", "What next?")
+    assert len(ws.chat_history(pid)) == 3
+
+
+def test_repeated_quick_action_retries_without_duplicate_user_message(saved_workspace, monkeypatch):
+    ws, pid = saved_workspace
+    calls = []
+
+    def chat(self, **kwargs):
+        calls.append(kwargs)
+        if len(calls) < 3:
+            raise AgentError("model_unavailable", "Offline test outage")
+        return {"content": "Start with the draft"}
+
+    monkeypatch.setattr(OllamaClient, "chat", chat)
+    app = run_app()
+    button(app, "Next step").click().run()
+    button(app, "Next step").click().run()
+    assert not app.exception
+    assert len(ws.chat_history(pid)) == 1
+    button(app, "Retry last message").click().run()
+    assert not app.exception
+    assert [m["role"] for m in ws.chat_history(pid)] == ["user", "assistant"]
+    assert len(calls) == 3

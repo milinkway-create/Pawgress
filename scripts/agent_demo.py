@@ -24,6 +24,11 @@ def main():
         "--doctor", action="store_true", help="Check Ollama and list installed models"
     )
     parser.add_argument("--json", action="store_true", help="Output machine-readable result")
+    parser.add_argument(
+        "--tool-protocol",
+        action="store_true",
+        help="Explicitly evaluate the original two-request model/tool protocol",
+    )
     args = parser.parse_args()
     client = OllamaClient(timeout=args.timeout)
     try:
@@ -50,7 +55,13 @@ def main():
         if not args.json:
             print("Pawgress | REAL Ollama model + SYNTHETIC project snapshot", flush=True)
             print("Checking the selected project. No data will be changed.\n", flush=True)
-        result = ask_project_agent(args.project, args.question, client=client, model=args.model)
+        result = ask_project_agent(
+            args.project,
+            args.question,
+            client=client,
+            model=args.model,
+            fast_context=not args.tool_protocol,
+        )
         if args.json:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
