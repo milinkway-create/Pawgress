@@ -13,6 +13,8 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 
 ## Verification
 
+The concise-chat revision simplifies the prompt and asks for short list-based replies, 2–3 sections/paragraphs at most, and a concrete two-bullet next step. The live style smoke records actual word/bullet counts and remaining semantic failures rather than treating a short answer as proof of understanding.
+
 The chat output-limit revision passed 128 tests plus 10 subtests and distinguishes explicit length completion from interrupted streams, preserves partial chat text with a visible label/continuation, and bounds empty-output recovery to one attempt. The exact-question live smoke and its question-following limitation are recorded in the evaluation report.
 
 The existing-project editor revision passed 123 tests plus 10 subtests and makes context chat the default, retains explicit course tool-protocol evaluation, deduplicates unanswered retries and adds full saved-content/date editing. Tests include legacy null-date projects, restart persistence, completed-task preservation, invalid/foreign-record rejection and metadata-failure rollback.
@@ -58,6 +60,7 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [evaluation/__init__.py](../evaluation/__init__.py) | Package marker for the single evaluation entry point. |
 | [evaluation/e2e.py](../evaluation/e2e.py) | Internal helper reusing the current run's accepted plan/client; no duplicate CLI. |
 | [evaluation/results/adaptive-scheduling-smoke.json](../evaluation/results/adaptive-scheduling-smoke.json) | Current AI-scheduling live smoke; model-selected ranges/reasons and limitations. |
+| [evaluation/results/chat-concise-smoke.json](../evaluation/results/chat-concise-smoke.json) | Concise-reply style smoke, raw answer, counts and semantic limitations. |
 | [evaluation/results/chat-length-smoke.json](../evaluation/results/chat-length-smoke.json) | Exact screenshot question, real model/SQLite smoke and honest semantic limitations. |
 | [evaluation/results/chat-speed-smoke.json](../evaluation/results/chat-speed-smoke.json) | Current streamed-chat latency, raw free-form answers and explicit quality failures. |
 | [evaluation/results/fast-plan-smoke.json](../evaluation/results/fast-plan-smoke.json) | Actual compact streamed planning latency, warm-up and generation metrics. |

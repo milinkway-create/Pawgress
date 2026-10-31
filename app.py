@@ -29,7 +29,7 @@ from planner import (
 from ui_backend import Workspace
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = "2026.10.31.2"
+APP_VERSION = "2026.10.31.3"
 STATUS_LABELS = {
     "not_started": "To do",
     "in_progress": "In progress",
@@ -1050,7 +1050,7 @@ def chat_panel(project_id: int | None) -> None:
                 style = (
                     "Be concise and direct."
                     if prefs["companion_tone"] == "direct"
-                    else "Use a warm, encouraging tone."
+                    else "Use a warm, encouraging tone while staying brief and using bullet points."
                 )
                 with conversation:
                     if not retry:

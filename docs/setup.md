@@ -104,7 +104,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-不要换数据库路径或删除数据库。打开 **Settings**，确认版本为 **2026.10.31.2**。如果仍看到旧聊天输入提示或 `The model must request exactly one schedule tool`，先确认启动的是刚更新的目录。
+不要换数据库路径或删除数据库。打开 **Settings**，确认版本为 **2026.10.31.3**。如果仍看到旧聊天输入提示或 `The model must request exactly one schedule tool`，先确认启动的是刚更新的目录。
 
 在左侧选择一个已有项目，点击 **Edit selected project**（或 **Edit project** 导航）。可修改项目名、目标、开始日期、截止日期；展开 **Edit milestones and tasks** 可修改现有阶段/任务的文字和日期，点击 **Save project changes**。旧数据库和没有开始日期的旧项目也可编辑。更改目标不会自动重新生成计划；进度、专注记录和奖励保留。
 
@@ -113,3 +113,5 @@ python -m streamlit run app.py
 ## 聊天提示长度限制
 
 这与项目天数、截止日期、你输入的句子长短无关。模型输出空间从 384 提高到 768 tokens；仍要求简短回复。如果模型正常结束但输出被 token 上限截断，已有文字会保存并标注 **Partial answer**，点击 **Continue reply** 可继续，不再把整条答案丢掉。如果 token 用完却没有可显示文字，会自动进行一次简短重试；断线或连接失败仍会报错，不能冒充完整答案。计划生成的 JSON 仍执行严格完整性检查，不接受半个计划。
+
+聊天默认简短直接，优先用列表和要点，最多 2–3 小段/部分；通常约 50–100 个英文单词。询问下一步时直接给出一个未完成任务及小行动，不反问你自己决定下一步。模型仍可能偏离格式；输出上限只是保护，不是要求写满。

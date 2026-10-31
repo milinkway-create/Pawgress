@@ -76,3 +76,7 @@ Protocol references: [Ollama chat](https://docs.ollama.com/api/chat), [Ollama ge
 ## Boundaries
 
 The app is a trusted local workspace with unencrypted local SQLite, no user accounts or public deployment. Model/runtime files and private data stay ignored. Source PNGs are retained for editing; WebP files are optimized runtime assets. [Asset provenance](../assets/README.md) documents those intentional pairs. Evaluation inputs and measured reports are synthetic, not personal project data.
+
+## Concise chat style
+
+The chat prompt asks for simple, direct answers, usually 50–100 words and under 120 words, using at most 2–3 short sections/paragraphs and default Markdown lists with 3–5 brief bullets. Simple questions may need fewer bullets. A next-step question should name one unfinished saved task and one small first action. Remove long few-shot examples that could be copied or contaminate reply language; retain saved-fact, language and read-only constraints. The output-token ceiling remains safety headroom rather than a target length, and partial-answer handling remains available. This is model guidance, not a guarantee or a Python word-cutting algorithm.
