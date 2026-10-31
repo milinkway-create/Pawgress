@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from base64 import b64encode
-from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from html import escape
@@ -17,12 +16,12 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from ollama import Client as PlannerClient, ResponseError
+from ollama import ResponseError
 import streamlit as st
 
 from agent_demo.agent import AgentError, OllamaClient as AgentClient, ask_project_agent
 from db import DEFAULT_DB_PATH
-from planner import PlanValidationError, generate_plan, validate_plan
+from planner import PlanValidationError, PlanningClient, generate_plan, validate_plan
 from ui_backend import Workspace
 
 
@@ -164,25 +163,6 @@ def welcome_preview() -> None:
             </div></div>''')
 
 
-class PlanningClient(PlannerClient):
-    """Structured planning does not need the separate long thinking response."""
-
-    def chat(self, **kwargs):
-        kwargs["think"] = False
-        schema = deepcopy(kwargs["format"])
-        milestone = schema["properties"]["milestones"]["items"]
-        milestone["properties"]["due_date"]["pattern"] = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-        milestone["properties"]["tasks"]["items"]["properties"]["due_date"]["pattern"] = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-        kwargs["format"] = schema
-        kwargs["messages"] = [{"role": "system", "content": (
-            "You are a practical project manager. Use concrete, goal-specific action titles. "
-            "Never output placeholder titles such as Task 1 or Milestone 1. "
-            "Each task must describe a meaningful deliverable for this exact goal. "
-            "Every due_date must be a calendar date like 2026-11-05, never a time of day. Return only the requested plan JSON; do not use code fences."
-        )}, *kwargs["messages"]]
-        return super().chat(**kwargs)
-
-
 def goal_form() -> None:
     with st.container(key="goal_panel"):
         eyebrow("A NEW CHAPTER")
@@ -200,12 +180,10 @@ def goal_form() -> None:
             else:
                 settings = preferences()
                 try:
-                    context = (f"{goal.strip()}\n\nPlanning context: Today is {local_today().isoformat()}. "
-                               f"The earliest allowed target date is {planning_start_day().isoformat()}. Do not schedule anything before this date. Prefer 3 milestones with 2 or 3 concrete tasks each. "
-                               "Use clear task titles in the same language as the goal.")
                     with st.spinner("Turning your goal into a practical plan…", show_time=True):
-                        plan = generate_plan(context, deadline.isoformat(), model=settings["model"],
-                                             client=PlanningClient(host=settings["ollama_host"], timeout=180))
+                        plan = generate_plan(goal.strip(), deadline.isoformat(), model=settings["model"],
+                                             client=PlanningClient(host=settings["ollama_host"], timeout=180),
+                                             start_date=planning_start_day().isoformat())
                     st.session_state.draft = {"title": title.strip() or goal.strip()[:70], "goal": goal.strip(),
                                               "deadline": deadline.isoformat(), "plan": plan, "source": "ai", "token": uuid4().hex}
                     st.rerun()
@@ -358,6 +336,8 @@ def focus_panel(project_id: int) -> None:
                     remaining = max(0, prefs["focus_minutes"] * 60 - int(elapsed))
                     st.html(f'<div class="pg-focus-clock">{duration(remaining)}</div>')
                     st.write(by_id[active["task_id"]]["title"])
+                    if remaining == 0:
+                        st.info("Focus target reached. End the session to save it; elapsed time continues until you do.")
                     st.caption(f"{duration(elapsed)} elapsed · {prefs['pet_name']} is building with you.")
                     if st.button("End focus session", type="primary", key=f"end_focus_{active['token']}", disabled=elapsed < 1):
                         try:
@@ -543,7 +523,8 @@ def chat_panel(project_id: int | None) -> None:
                 with st.spinner("Checking your saved project…", show_time=True):
                     result = ask_project_agent(str(project_id), prompt + "\nResponse preference: " + style,
                                                schedule_reader=lambda value: ws.schedule_reader(value, as_of=local_today()),
-                                               client=AgentClient(host=prefs["ollama_host"], timeout=180), model=prefs["model"])
+                                               client=AgentClient(host=prefs["ollama_host"], timeout=180), model=prefs["model"],
+                                               history=history[:-1] if retry and history and history[-1]["role"] == "user" else history)
                 ws.append_chat(project_id, "assistant", result["answer"], activity={"events": result["activity"], "model": result["model"], "elapsed_seconds": result["elapsed_seconds"]})
                 st.session_state.pop(f"chat_error_{project_id}", None)
                 st.rerun()

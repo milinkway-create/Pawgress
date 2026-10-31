@@ -34,3 +34,31 @@ class FakeOllama:
 def test_generate_plan_uses_model_output_and_validates_it():
     plan = generate_plan("Complete a class documentary", "2026-11-30", client=FakeOllama())
     assert plan["milestones"][1]["title"] == "Submit final video"
+
+
+@pytest.mark.parametrize('bad_date', ['20261101', '2026-W45-1', '2026-02-30', None])
+def test_noncanonical_dates_rejected(bad_date):
+    plan = {'milestones': [{'title': 'Deliver', 'due_date': bad_date, 'tasks': [
+        {'title': 'Build', 'due_date': '2026-11-01'}]}]}
+    with pytest.raises(PlanValidationError):
+        validate_plan(plan, '2026-11-30')
+
+
+def test_plan_before_start_is_rejected_at_preview():
+    fixture = load_fixture('on_track_plan.json')
+    with pytest.raises(PlanValidationError, match='before the start'):
+        validate_plan(fixture['plan'], fixture['deadline'], start_date='2026-11-30')
+
+
+def test_metrics_do_not_confuse_json_shape_with_valid_plan():
+    from evaluation.run import plan_metrics
+    assert not plan_metrics({'milestones': []})['valid_dates_and_hierarchy']
+    assert not plan_metrics(None)['json_object']
+
+
+def test_preliminary_rule_cases_match_labeled_contract():
+    from evaluation.run import rule_evaluation
+    result = rule_evaluation()
+    assert result['n'] == 12
+    assert result['rule_accuracy'] == 1
+    assert result['baseline_accuracy'] < result['rule_accuracy']

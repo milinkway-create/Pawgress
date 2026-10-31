@@ -1,0 +1,120 @@
+{
+  "checks": {
+    "plan_saved_and_read_back": true,
+    "tool_used_real_database": true,
+    "status_matches_saved_facts": true,
+    "blocked_task_preserved": true,
+    "project_unchanged_after_chat": true
+  },
+  "all_passed": true,
+  "result": {
+    "answer": "The status is \"at_risk\" with a reason that one task is blocked: \"Design the homepage layout\". Next step: Start the \"Design the homepage layout\" task.",
+    "activity": [
+      {
+        "event": "tool_requested",
+        "name": "check_schedule",
+        "arguments": {
+          "project_id": "1"
+        }
+      },
+      {
+        "event": "tool_result",
+        "name": "check_schedule",
+        "result": {
+          "ok": true,
+          "schedule": {
+            "project_id": "1",
+            "project_name": "Live evaluated project",
+            "as_of": "2030-01-01",
+            "deadline": "2030-01-22",
+            "status": "at_risk",
+            "reason": "1 task(s) are blocked; 'Design the homepage layout' needs attention.",
+            "data_source": "team_database",
+            "tasks": [
+              {
+                "task_id": "1",
+                "title": "Design the homepage layout",
+                "due_date": "2030-01-22",
+                "status": "blocked"
+              },
+              {
+                "task_id": "2",
+                "title": "Create the portfolio section",
+                "due_date": "2030-01-22",
+                "status": "not_started"
+              },
+              {
+                "task_id": "3",
+                "title": "Design and test the contact form",
+                "due_date": "2030-01-22",
+                "status": "not_started"
+              },
+              {
+                "task_id": "4",
+                "title": "Run A/B testing on the website",
+                "due_date": "2030-01-22",
+                "status": "not_started"
+              }
+            ],
+            "total_tasks": 4,
+            "completed_tasks": 0,
+            "next_task": {
+              "task_id": "1",
+              "title": "Design the homepage layout",
+              "due_date": "2030-01-22",
+              "status": "blocked"
+            }
+          }
+        }
+      }
+    ],
+    "schedule": {
+      "project_id": "1",
+      "project_name": "Live evaluated project",
+      "as_of": "2030-01-01",
+      "deadline": "2030-01-22",
+      "status": "at_risk",
+      "reason": "1 task(s) are blocked; 'Design the homepage layout' needs attention.",
+      "data_source": "team_database",
+      "tasks": [
+        {
+          "task_id": "1",
+          "title": "Design the homepage layout",
+          "due_date": "2030-01-22",
+          "status": "blocked"
+        },
+        {
+          "task_id": "2",
+          "title": "Create the portfolio section",
+          "due_date": "2030-01-22",
+          "status": "not_started"
+        },
+        {
+          "task_id": "3",
+          "title": "Design and test the contact form",
+          "due_date": "2030-01-22",
+          "status": "not_started"
+        },
+        {
+          "task_id": "4",
+          "title": "Run A/B testing on the website",
+          "due_date": "2030-01-22",
+          "status": "not_started"
+        }
+      ],
+      "total_tasks": 4,
+      "completed_tasks": 0,
+      "next_task": {
+        "task_id": "1",
+        "title": "Design the homepage layout",
+        "due_date": "2030-01-22",
+        "status": "blocked"
+      }
+    },
+    "tool_ok": true,
+    "model": "qwen3:0.6b",
+    "elapsed_seconds": 9.61,
+    "mode": "live_ollama"
+  },
+  "limits": "Synthetic goal in a temporary real SQLite workspace. Human answer-quality review still required."
+}

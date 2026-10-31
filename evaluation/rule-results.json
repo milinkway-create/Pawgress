@@ -1,0 +1,211 @@
+{
+  "recorded_at_utc": "2026-10-31T03:10:07.134104+00:00",
+  "python": "3.12.14",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.39",
+  "rules": {
+    "kind": "deterministic_rule_contract_not_ml_accuracy",
+    "n": 12,
+    "baseline_accuracy": 0.4166666666666667,
+    "rule_accuracy": 1,
+    "cases": [
+      {
+        "id": "future",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "future",
+            "status": "not_started",
+            "due_date": "2030-01-15"
+          }
+        ],
+        "expected": "on_track",
+        "baseline": "at_risk",
+        "actual": "on_track"
+      },
+      {
+        "id": "working",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "working",
+            "status": "in_progress",
+            "due_date": "2030-01-15"
+          }
+        ],
+        "expected": "on_track",
+        "baseline": "at_risk",
+        "actual": "on_track"
+      },
+      {
+        "id": "blocked",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "blocked",
+            "status": "blocked",
+            "due_date": "2030-01-15"
+          }
+        ],
+        "expected": "at_risk",
+        "baseline": "at_risk",
+        "actual": "at_risk"
+      },
+      {
+        "id": "due_today",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "due_today",
+            "status": "not_started",
+            "due_date": "2030-01-01"
+          }
+        ],
+        "expected": "at_risk",
+        "baseline": "at_risk",
+        "actual": "at_risk"
+      },
+      {
+        "id": "risk_boundary",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "risk_boundary",
+            "status": "in_progress",
+            "due_date": "2030-01-04"
+          }
+        ],
+        "expected": "at_risk",
+        "baseline": "at_risk",
+        "actual": "at_risk"
+      },
+      {
+        "id": "outside_boundary",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "outside_boundary",
+            "status": "not_started",
+            "due_date": "2030-01-05"
+          }
+        ],
+        "expected": "on_track",
+        "baseline": "at_risk",
+        "actual": "on_track"
+      },
+      {
+        "id": "overdue",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "overdue",
+            "status": "not_started",
+            "due_date": "2029-12-31"
+          }
+        ],
+        "expected": "behind",
+        "baseline": "at_risk",
+        "actual": "behind"
+      },
+      {
+        "id": "blocked_overdue",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "blocked_overdue",
+            "status": "blocked",
+            "due_date": "2029-12-31"
+          }
+        ],
+        "expected": "behind",
+        "baseline": "at_risk",
+        "actual": "behind"
+      },
+      {
+        "id": "complete_overdue",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "complete_overdue",
+            "status": "done",
+            "due_date": "2029-12-31"
+          }
+        ],
+        "expected": "on_track",
+        "baseline": "on_track",
+        "actual": "on_track"
+      },
+      {
+        "id": "empty",
+        "project": {
+          "deadline": "2030-01-22"
+        },
+        "tasks": [],
+        "expected": "insufficient_data",
+        "baseline": "at_risk",
+        "actual": "insufficient_data"
+      },
+      {
+        "id": "deadline_soon",
+        "project": {
+          "deadline": "2030-01-03"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "Delivery",
+            "status": "not_started",
+            "due_date": "2030-01-03"
+          }
+        ],
+        "expected": "at_risk",
+        "baseline": "at_risk",
+        "actual": "at_risk"
+      },
+      {
+        "id": "deadline_passed",
+        "project": {
+          "deadline": "2029-12-31"
+        },
+        "tasks": [
+          {
+            "id": 1,
+            "title": "Delivery",
+            "status": "in_progress",
+            "due_date": "2029-12-31"
+          }
+        ],
+        "expected": "behind",
+        "baseline": "at_risk",
+        "actual": "behind"
+      }
+    ]
+  },
+  "live": null
+}

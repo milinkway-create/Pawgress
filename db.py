@@ -1,6 +1,6 @@
 """Local SQLite storage for the Pawgress prototype.
 
-Provisional contract for the team to approve in ``schemas.py``:
+Record contract documented in ``schemas.py``:
 
 * Project: id, goal, deadline (YYYY-MM-DD), created_at.
 * Milestone: id, project_id, title, due_date, position.
@@ -32,15 +32,18 @@ the database with other team members.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
+from uuid import uuid4
 from datetime import date, datetime, timezone
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any
+from typing import Any, get_args
+from schemas import TaskStatus
 
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "local" / "pawgress.sqlite3"
-TASK_STATUSES = frozenset({"not_started", "in_progress", "blocked", "done"})
+TASK_STATUSES = frozenset(get_args(TaskStatus))
 _DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 
@@ -156,6 +159,30 @@ class PawgressDB:
     def close(self) -> None:
         self.connection.close()
 
+    @contextmanager
+    def transaction(self):
+        """Compose DB operations without committing an enclosing workspace action.
+
+        A savepoint keeps nested methods atomic; only its owner commits. The
+        outer write lock is acquired before reading receipts or reward claims.
+        """
+        nested = self.connection.in_transaction
+        savepoint = "pawgress_" + uuid4().hex
+        self.connection.execute(f"SAVEPOINT {savepoint}" if nested else "BEGIN IMMEDIATE")
+        try:
+            yield
+            if nested:
+                self.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+            else:
+                self.connection.commit()
+        except BaseException:
+            if nested:
+                self.connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                self.connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+            else:
+                self.connection.rollback()
+            raise
+
     def _initialize(self) -> None:
         statements = (
             """CREATE TABLE IF NOT EXISTS projects (
@@ -195,7 +222,7 @@ class PawgressDB:
             "CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id)",
             "CREATE INDEX IF NOT EXISTS idx_sessions_project ON focus_sessions(project_id)",
         )
-        with self.connection:
+        with self.transaction():
             for statement in statements:
                 self.connection.execute(statement)
 
@@ -203,7 +230,7 @@ class PawgressDB:
         """Save a project shell; call save_plan after the user approves a draft."""
         goal = _text(goal, "goal")
         deadline_text = _date_string(deadline, "deadline")
-        with self.connection:
+        with self.transaction():
             cursor = self.connection.execute(
                 "INSERT INTO projects (goal, deadline, created_at) VALUES (?, ?, ?)",
                 (goal, deadline_text, datetime.now(timezone.utc).isoformat(timespec="seconds")),
@@ -222,7 +249,7 @@ class PawgressDB:
         if project is None:
             raise KeyError(f"project {project_id} does not exist")
         prepared = _prepare_plan(milestones, project["deadline"], allow_past_dates=allow_past_dates)
-        with self.connection:
+        with self.transaction():
             already_saved = self.connection.execute(
                 "SELECT 1 FROM milestones WHERE project_id = ? LIMIT 1", (project_id,)
             ).fetchone()
@@ -241,7 +268,7 @@ class PawgressDB:
         goal = _text(goal, "goal")
         deadline_text = _date_string(deadline, "deadline")
         prepared = _prepare_plan(milestones, deadline_text, allow_past_dates=allow_past_dates)
-        with self.connection:
+        with self.transaction():
             cursor = self.connection.execute(
                 "INSERT INTO projects (goal, deadline, created_at) VALUES (?, ?, ?)",
                 (goal, deadline_text, datetime.now(timezone.utc).isoformat(timespec="seconds")),
@@ -304,7 +331,7 @@ class PawgressDB:
         """Update only a task in the given project; focus time never calls this."""
         if not isinstance(status, str) or status not in TASK_STATUSES:
             raise ValueError(f"Unknown task status: {status!r}")
-        with self.connection:
+        with self.transaction():
             current = self.get_task(project_id, task_id)
             if current is None:
                 raise KeyError(f"task {task_id} is not in project {project_id}")
@@ -330,7 +357,7 @@ class PawgressDB:
         duration = int((end - start).total_seconds())
         if duration < 1:
             raise ValueError("Focus session must last at least one second")
-        with self.connection:
+        with self.transaction():
             if self.get_task(project_id, task_id) is None:
                 raise KeyError(f"task {task_id} is not in project {project_id}")
             cursor = self.connection.execute(

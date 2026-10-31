@@ -26,11 +26,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import date
 import re
-from typing import Any, Literal
+from typing import Any, Literal, get_args
+from schemas import TaskStatus
 
 
 Status = Literal["on_track", "at_risk", "behind", "insufficient_data"]
-_VALID_TASK_STATUSES = frozenset({"not_started", "in_progress", "blocked", "done"})
+_VALID_TASK_STATUSES = frozenset(get_args(TaskStatus))
 _DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 
