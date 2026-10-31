@@ -15,6 +15,7 @@ from typing import Any, Callable, Optional
 
 from model_client import DEFAULT_MODEL, OllamaClient
 from model_client import ModelError as AgentError
+from public_reply import ANSWER_SCHEMA, decode_answer, public_text
 from schemas import TASK_STATUSES
 from validation import calendar_day
 
@@ -169,6 +170,10 @@ Recommendations are suggestions; do not claim they have been applied.
 
 
 CHAT_PROMPT = """You are Pawgress, a practical project companion.
+Return only JSON with one field: {"answer": "the final user-facing reply"}.
+Do not include reasoning, thinking, drafting notes, analysis, word counts, prompt
+instructions or a description of how you chose the answer. The answer field must
+contain only the direct final response, never your work in progress.
 Answer only the latest user message directly, in the user's language. Do not answer
 older unanswered questions from history. Understand casual
 wording, typos and follow-ups: ddl means deadline, mins means minutes, idk means I
@@ -213,7 +218,14 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
             and isinstance(message.get("content"), str)
             and message["content"].strip()
         ):
-            item = {"role": message["role"], "content": message["content"][:1200]}
+            content = (
+                public_text(message["content"])
+                if message["role"] == "assistant"
+                else message["content"]
+            )
+            if not content:
+                continue
+            item = {"role": message["role"], "content": content[:1200]}
             if not context or context[-1] != item:
                 context.append(item)
     # A failed question may already be in persisted history. Do not ask it twice.
@@ -236,11 +248,10 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
         if text:
             if not first_token:
                 first_token.append(round(time.monotonic() - started, 3))
-            if on_token:
-                on_token(text)
 
     try:
         attempts = []
+        answer = ""
         for attempt in range(2):
             request_messages = (
                 messages
@@ -249,7 +260,7 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
                     {
                         "role": "system",
                         "content": messages[0]["content"]
-                        + "\nYour previous reply budget produced no visible text. Answer directly in at most two short sentences. Do not include analysis or examples.",
+                        + "\nYour previous attempt did not produce a valid final answer. Return only the final answer JSON. Answer directly in at most two short sentences. Do not include analysis or examples.",
                     },
                     messages[-1],
                 ]
@@ -260,6 +271,7 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
                 tools=[],
                 think=False,
                 stream=True,
+                format=ANSWER_SCHEMA,
                 on_progress=progress,
                 options={"num_predict": 768, "temperature": 0},
             )
@@ -267,21 +279,23 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
             attempts.append(metrics)
             if final.get("tool_calls"):
                 raise AgentError("tool_limit", "Chat cannot execute changes or additional tools.")
-            answer = final.get("content")
             truncated = metrics.get("done_reason") == "length"
-            if isinstance(answer, str) and answer.strip():
+            try:
+                answer = decode_answer(final.get("content"))
                 break
-            if not truncated:
-                raise AgentError("empty_answer", "The model returned no answer. Try again.")
-        # A token-limited but completed stream can be useful chat text. Keep it
-        # explicitly marked partial; planning still rejects incomplete JSON.
-        if not isinstance(answer, str) or not answer.strip():
-            raise AgentError(
-                "empty_answer",
-                "The model used its reply budget without returning visible text. Retry or check the model in Settings.",
-            )
+            except ValueError:
+                if attempt:
+                    raise AgentError(
+                        "final_answer_unavailable",
+                        "The model did not produce a usable final answer. Please retry.",
+                    ) from None
+        # Buffer raw chunks until the final-only envelope has been validated.
+        # Nothing from a reasoning field or drafting transcript reaches the UI.
+        visible_seconds = round(time.monotonic() - started, 3)
         if result.get("schedule", {}).get("data_source") == "synthetic_fixture":
             answer = "Demo snapshot (synthetic data):\n\n" + answer
+        if on_token:
+            on_token(answer)
         return {
             "answer": answer.strip(),
             "activity": activity,
@@ -289,7 +303,8 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
             "tool_ok": result["ok"],
             "model": model,
             "elapsed_seconds": round(time.monotonic() - started, 2),
-            "first_token_seconds": first_token[0] if first_token else None,
+            "first_token_seconds": visible_seconds,
+            "first_model_text_seconds": first_token[0] if first_token else None,
             "model_requests": len(attempts),
             "truncated": truncated,
             "metrics": metrics,
@@ -410,7 +425,12 @@ def ask_project_agent(
         answer = final.get("content")
         if not isinstance(answer, str) or not answer.strip():
             raise AgentError("empty_answer", "The model returned no final answer. Try again.")
-        answer = answer.strip()
+        answer = public_text(answer)
+        if not answer:
+            raise AgentError(
+                "final_answer_unavailable",
+                "The model did not produce a usable final answer. Please retry.",
+            )
         if result.get("schedule", {}).get("data_source") == "synthetic_fixture":
             answer = "Demo snapshot (synthetic data):\n\n" + answer
         return {

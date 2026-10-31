@@ -107,7 +107,10 @@ def test_streamed_chat_joins_complete_json_and_reports_real_progress():
 def test_actual_length_finished_http_stream_preserves_labeled_chat_content():
     frames = [
         {
-            "message": {"role": "assistant", "content": "**Next step**\nWrite your draft."},
+            "message": {
+                "role": "assistant",
+                "content": json.dumps({"answer": "**Next step**\nWrite your draft."}),
+            },
             "done": False,
         },
         {

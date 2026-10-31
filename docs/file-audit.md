@@ -13,6 +13,8 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 
 ## Verification
 
+The final-answer-only revision introduces one public-text boundary shared by chat generation, storage and legacy history display. Raw chunks are buffered; schema/parse validation and reasoning filters run before UI output. Regression tests cover split thought tags, separate thinking fields, untagged drafting, legacy projection and actual Streamlit save/display.
+
 The concise-chat revision simplifies the prompt and asks for short list-based replies, 2–3 sections/paragraphs at most, and a concrete two-bullet next step. The live style smoke records actual word/bullet counts and remaining semantic failures rather than treating a short answer as proof of understanding.
 
 The chat output-limit revision passed 128 tests plus 10 subtests and distinguishes explicit length completion from interrupted streams, preserves partial chat text with a visible label/continuation, and bounds empty-output recovery to one attempt. The exact-question live smoke and its question-following limitation are recorded in the evaluation report.
@@ -74,6 +76,7 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [evaluation/run.py](../evaluation/run.py) | One entry point for rule/baseline/model/agent/SQLite evaluation. |
 | [model_client.py](../model_client.py) | One HTTP transport/error contract, used by planning, chat, connection checks and evaluation. |
 | [planner.py](../planner.py) | Readable output schema and planning customization over the common transport. |
+| [public_reply.py](../public_reply.py) | Final-answer envelope validation and shared reasoning/history display filter. |
 | [progress.py](../progress.py) | One date/task progress policy; shared types/date validation. |
 | [pyproject.toml](../pyproject.toml) | Small pytest/Ruff configuration; one source for tooling rules. |
 | [requirements-dev.txt](../requirements-dev.txt) | Reuses runtime requirements; adds pytest and Ruff only. |
@@ -91,6 +94,7 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [tests/test_app.py](../tests/test_app.py) | Interactive Streamlit journey and model-outage/retry checks. |
 | [tests/test_model_client.py](../tests/test_model_client.py) | Actual HTTP requests to a local test server; response, host and error contracts. |
 | [tests/test_onboarding.py](../tests/test_onboarding.py) | Empty-workspace/existing-workspace preview and explicit-save behavior. |
+| [tests/test_public_reply.py](../tests/test_public_reply.py) | No raw reasoning in callbacks, HTTP streams, saved/displayed chat or legacy history. |
 | [tests/test_planner.py](../tests/test_planner.py) | Plan schema/date/estimate/preflight and rule-evaluation contracts. |
 | [tests/test_reliability.py](../tests/test_reliability.py) | Injected write failures and invalid settings cannot leave partial records. |
 | [tests/test_ui_backend.py](../tests/test_ui_backend.py) | Real SQLite lifecycle, rewards, focus, persistence and concurrency. |
