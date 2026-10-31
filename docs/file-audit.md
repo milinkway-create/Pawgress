@@ -13,6 +13,8 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 
 ## Verification
 
+The chat/project-controls revision passed 116 tests plus 10 subtests and adds a one-request streamed UI path, free-form prompt guidance, bold headings, atomic timeline edits and confirmed deletion. New tests cover Streamlit typing, token streaming, truncation, deadline preservation, deletion isolation and rollback. Live small-model evidence records both latency and remaining language/status failures; protocol success is not understanding accuracy.
+
 The milestone-detail revision passed 103 tests plus 10 subtests and adds user-selected count ranges and response budgets, with automated coverage for bounds, model correction and UI/persistence. Existing live latency reports remain earlier measurements, not timings for High/maximum detail.
 
 Current fast-generation checks: 92 tests plus 10 subtests, lint/format checks and two accepted live small-model plans. [Measured latency and limitations](../evaluation/REPORT.md) distinguish cold model loading from streamed generation.
@@ -52,6 +54,7 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [evaluation/__init__.py](../evaluation/__init__.py) | Package marker for the single evaluation entry point. |
 | [evaluation/e2e.py](../evaluation/e2e.py) | Internal helper reusing the current run's accepted plan/client; no duplicate CLI. |
 | [evaluation/results/adaptive-scheduling-smoke.json](../evaluation/results/adaptive-scheduling-smoke.json) | Current AI-scheduling live smoke; model-selected ranges/reasons and limitations. |
+| [evaluation/results/chat-speed-smoke.json](../evaluation/results/chat-speed-smoke.json) | Current streamed-chat latency, raw free-form answers and explicit quality failures. |
 | [evaluation/results/fast-plan-smoke.json](../evaluation/results/fast-plan-smoke.json) | Actual compact streamed planning latency, warm-up and generation metrics. |
 | [evaluation/results/cleanup-smoke.json](../evaluation/results/cleanup-smoke.json) | Current cleanup smoke evidence; JSON parsed. |
 | [evaluation/results/legacy-browser-verification.json](../evaluation/results/legacy-browser-verification.json) | Historical synthetic measured evidence; preserved without editing the recorded outputs. |
@@ -76,6 +79,7 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [tests/helpers.py](../tests/helpers.py) | Shared Streamlit test utilities replacing duplicates. |
 | [tests/test_ai_scheduling.py](../tests/test_ai_scheduling.py) | AI-selected counts/date ranges, correction bounds, old database/receipt preservation and UI review/save. |
 | [tests/test_agent.py](../tests/test_agent.py) | Agent protocol/history/next-task/synthetic disclosure checks; moved into root suite. |
+| [tests/test_chat_and_project_controls.py](../tests/test_chat_and_project_controls.py) | Streamed natural-message UI, one-request protocol, timeline editing and deletion/rollback coverage. |
 | [tests/test_app.py](../tests/test_app.py) | Interactive Streamlit journey and model-outage/retry checks. |
 | [tests/test_model_client.py](../tests/test_model_client.py) | Actual HTTP requests to a local test server; response, host and error contracts. |
 | [tests/test_onboarding.py](../tests/test_onboarding.py) | Empty-workspace/existing-workspace preview and explicit-save behavior. |

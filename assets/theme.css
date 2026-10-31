@@ -16,9 +16,10 @@
 [data-testid="stSidebar"] [data-testid="stSidebarContent"] {padding-top: 1.2rem;}
 [data-testid="stHeader"] {background: rgba(245,248,252,.94);}
 h1, h2, h3 {color: var(--pg-ink); letter-spacing: -.035em;}
-h1 {font-size: 2rem!important; font-weight: 650!important;}
-h2 {font-size: 1.25rem!important; font-weight: 650!important;}
-h3 {font-size: 1.08rem!important; font-weight: 630!important;}
+h1 {font-size: 2rem!important; font-weight: 750!important;}
+h2 {font-size: 1.25rem!important; font-weight: 750!important;}
+h3 {font-size: 1.08rem!important; font-weight: 750!important;}
+[data-testid="stMarkdownContainer"] strong {font-weight: 750;}
 [data-testid="stCaptionContainer"] {color: var(--pg-muted); line-height: 1.55;}
 [data-testid="stMarkdownContainer"] p {line-height: 1.6;}
 div.stButton > button, div.stDownloadButton > button,

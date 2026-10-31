@@ -179,6 +179,31 @@ class Workspace:
                 self._put(db, key, {"project_id": project_id, "fingerprint": fingerprint})
             return project_id
 
+    def update_project_dates(self, project_id, deadline, *, milestone_dates=None, task_dates=None):
+        with self._write() as db:
+            return db.update_project_dates(
+                project_id, deadline, milestone_dates=milestone_dates, task_dates=task_dates
+            )
+
+    def delete_project(self, project_id):
+        """Remove canonical rows, project metadata, receipts and its active timer atomically."""
+        with self._write() as db:
+            db.delete_project(project_id)
+            for row in db.connection.execute("SELECT key, value FROM pawgress_ui_state").fetchall():
+                value = json.loads(row["value"])
+                belongs = row["key"].startswith(f"project:{project_id}:") or (
+                    row["key"].startswith(("draft:", "finished_focus:"))
+                    and isinstance(value, dict)
+                    and value.get("project_id") == project_id
+                )
+                if belongs:
+                    db.connection.execute(
+                        "DELETE FROM pawgress_ui_state WHERE key = ?", (row["key"],)
+                    )
+            active = self._get(db, "active_focus")
+            if active and active["project_id"] == project_id:
+                self._put(db, "active_focus", None)
+
     def update_task(self, project_id: int, task_id: int, status: str) -> dict[str, Any]:
         with self._write() as db:
             updated = db.update_task_status(project_id, task_id, status)
@@ -378,6 +403,7 @@ class Workspace:
         return {
             "project_id": str(project_id),
             "project_name": snapshot["project"]["display_name"],
+            "project_goal": snapshot["project"]["goal"],
             "as_of": assessment["as_of"],
             "deadline": snapshot["project"]["deadline"],
             "status": assessment["status"],

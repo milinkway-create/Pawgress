@@ -1,0 +1,129 @@
+{
+  "recorded_at_utc": "2026-10-31T04:49:14.027088+00:00",
+  "model": "qwen3:0.6b",
+  "num_thread": 4,
+  "cpu_repacking": false,
+  "cases": [
+    {
+      "mode": "legacy_tool",
+      "message": "Am I on track?",
+      "accepted": false,
+      "error_type": "ModelError",
+      "error_message": "The model must request exactly one schedule tool. No unverified answer was displayed. Try again or use a tool-capable model.",
+      "metrics": {
+        "done_reason": "stop",
+        "load_duration": 1591761384,
+        "total_duration": 4300469853,
+        "eval_count": 20,
+        "eval_duration": 1054392000,
+        "prompt_eval_count": 428
+      },
+      "elapsed_seconds": 4.306,
+      "project_unchanged": true,
+      "streamed_chunks": 0
+    },
+    {
+      "mode": "context",
+      "message": "Am I on track?",
+      "accepted": true,
+      "answer": "**On track**  \nThe tasks are scheduled for completion. What's next? Let's check the next task.  \n**Next task**: Write campaign brief (due 2030-01-04)  \n**Status**: blocked. What's stopping you?",
+      "first_token_seconds": 2.842,
+      "model_requests": 1,
+      "tool_ok": true,
+      "metrics": {
+        "done_reason": "stop",
+        "load_duration": 1390600,
+        "total_duration": 6343037325,
+        "eval_count": 57,
+        "eval_duration": 3504085000,
+        "prompt_eval_count": 697
+      },
+      "elapsed_seconds": 6.346,
+      "project_unchanged": true,
+      "streamed_chunks": 56
+    },
+    {
+      "mode": "context",
+      "message": "im tired n only got 20 mins today, what can i do?",
+      "accepted": true,
+      "answer": "**Small step**  \n今天先挑一个未完成任务，花15分钟做一个粗稿，再休息。哪里最卡？",
+      "first_token_seconds": 0.384,
+      "model_requests": 1,
+      "tool_ok": true,
+      "metrics": {
+        "done_reason": "stop",
+        "load_duration": 1149145,
+        "total_duration": 2324901685,
+        "eval_count": 29,
+        "eval_duration": 1942799000,
+        "prompt_eval_count": 708
+      },
+      "elapsed_seconds": 2.328,
+      "project_unchanged": true,
+      "streamed_chunks": 28
+    },
+    {
+      "mode": "context",
+      "message": "这个任务我卡住了，只有20分钟，先做什么？",
+      "accepted": true,
+      "answer": "**先做一小步**  \n今天先挑一个未完成任务，花15分钟做一个粗稿，再休息。哪里最卡？",
+      "first_token_seconds": 0.382,
+      "model_requests": 1,
+      "tool_ok": true,
+      "metrics": {
+        "done_reason": "stop",
+        "load_duration": 2908786,
+        "total_duration": 2295354023,
+        "eval_count": 31,
+        "eval_duration": 1917167000,
+        "prompt_eval_count": 706
+      },
+      "elapsed_seconds": 2.3,
+      "project_unchanged": true,
+      "streamed_chunks": 30
+    },
+    {
+      "mode": "context",
+      "message": "can u move my ddl to friday?",
+      "accepted": true,
+      "answer": "**Change your deadline**  \nOpen Manage project, choose Friday under Project, then Save project dates. Adjust milestone/task dates there if needed.",
+      "first_token_seconds": 0.343,
+      "model_requests": 1,
+      "tool_ok": true,
+      "metrics": {
+        "done_reason": "stop",
+        "load_duration": 1211622,
+        "total_duration": 2474342827,
+        "eval_count": 29,
+        "eval_duration": 2132851999,
+        "prompt_eval_count": 700
+      },
+      "elapsed_seconds": 2.476,
+      "project_unchanged": true,
+      "streamed_chunks": 28
+    }
+  ],
+  "limits": [
+    "Synthetic project in real temporary SQLite; not a laptop or default qwen3:4b benchmark.",
+    "Single warm run per case; order/prompt-cache effects remain. Cold loading is excluded from case times.",
+    "Human review required: reaching the model and passing protocol checks do not establish understanding."
+  ],
+  "runtime": {
+    "version": "0.40.13"
+  },
+  "warmup": {
+    "already_loaded": false,
+    "elapsed_seconds": 1.564
+  },
+  "review": {
+    "protocol_cases_accepted": "4/4 context chat cases; legacy tool request failed",
+    "saved_project_unchanged": "5/5 cases",
+    "answer_review": [
+      "Status answer incorrectly says On track for a behind project; fact faithfulness failed.",
+      "Informal 20-minute English message received a relevant small-step suggestion but in Chinese; language adherence failed.",
+      "Chinese stuck/20-minute message received a relevant Chinese small-step suggestion; task-specific detail remained weak.",
+      "Deadline shorthand was understood and routed to Manage project; no date change claimed or applied."
+    ],
+    "speed_interpretation": "Four context replies: first content 0.343–2.842 seconds; total 2.300–6.346 seconds. Baseline tool call failed, so these do not establish a successful paired speedup. Default 4B and user hardware unmeasured."
+  }
+}

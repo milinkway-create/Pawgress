@@ -1,0 +1,254 @@
+"""Single-request chat and project lifecycle checks against real SQLite and Streamlit."""
+
+from copy import deepcopy
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import Mock
+
+import pytest
+
+from agent import AgentError, ask_project_agent, fixture_schedule_reader
+from db import PawgressDB
+from model_client import OllamaClient
+from tests.helpers import button, run_app
+from ui_backend import Workspace
+
+
+class StreamingClient:
+    last_metrics = {"done_reason": "stop", "eval_count": 12}
+
+    def __init__(self):
+        self.requests = []
+
+    def chat(self, **kwargs):
+        self.requests.append(kwargs)
+        kwargs["on_progress"]({"text": "**Next step**\n"})
+        kwargs["on_progress"]({"text": "Start with a small draft."})
+        return {"content": "**Next step**\nStart with a small draft."}
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "im kinda stuck idk where to start",
+        "今天很累，只能做20分钟",
+        "what about that one?",
+        "can u move my ddl to friday?",
+        "hi!",
+    ],
+)
+def test_free_form_chat_is_one_streamed_request_with_fresh_facts(message):
+    client, tokens = StreamingClient(), []
+    reader = Mock(side_effect=fixture_schedule_reader)
+    result = ask_project_agent(
+        "at-risk",
+        message,
+        client=client,
+        schedule_reader=reader,
+        fast_context=True,
+        on_token=tokens.append,
+        history=[{"role": "user", "content": "The design task"}],
+    )
+    reader.assert_called_once_with("at-risk")
+    assert len(client.requests) == result["model_requests"] == 1
+    request = client.requests[0]
+    assert request["stream"] is True and request["think"] is False
+    assert request["tools"] == [] and request["options"]["num_predict"] == 384
+    assert message in request["messages"][-1]["content"]
+    assert '"status":"at_risk"' in request["messages"][0]["content"]
+    assert request["messages"][1]["content"] == "The design task"
+    assert "Never claim changes" in request["messages"][0]["content"]
+    assert "**Next step**" in "".join(tokens)
+    assert result["first_token_seconds"] is not None
+    assert result["answer"].startswith("Demo snapshot")
+
+
+def test_fast_chat_failure_keeps_context_evidence_and_does_not_accept_partial():
+    class BrokenClient(StreamingClient):
+        def chat(self, **kwargs):
+            kwargs["on_progress"]({"text": "Partial"})
+            raise AgentError("incomplete_model_response", "Disconnected")
+
+    with pytest.raises(AgentError) as caught:
+        ask_project_agent("at-risk", "help", client=BrokenClient(), fast_context=True)
+    assert caught.value.activity[0]["event"] == "context_read"
+
+
+def test_fast_chat_bounds_history_and_rejects_truncated_answers():
+    client = StreamingClient()
+    client.last_metrics = {"done_reason": "length"}
+    history = [{"role": "user", "content": "x" * 5000} for _ in range(10)]
+    with pytest.raises(AgentError, match="length limit"):
+        ask_project_agent("at-risk", "help", client=client, history=history, fast_context=True)
+    messages = client.requests[0]["messages"]
+    assert len(messages) == 8
+    assert all(len(m["content"]) == 1200 for m in messages[1:-1])
+
+
+@pytest.fixture
+def saved_workspace(tmp_path, monkeypatch):
+    path = tmp_path / "controls.sqlite3"
+    monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
+    ws = Workspace(path)
+    start = date.today()
+    due = start + timedelta(days=20)
+    plan = {
+        "milestones": [
+            {
+                "title": "Build",
+                "start_date": start.isoformat(),
+                "due_date": due.isoformat(),
+                "rationale": "Produce and review.",
+                "tasks": [{"title": "Draft", "due_date": due.isoformat()}],
+            }
+        ]
+    }
+    pid = ws.save_plan(
+        "Ship a project",
+        due,
+        plan,
+        title="Campaign",
+        draft_token="controls",
+        start_date=start,
+        milestone_detail="low",
+    )
+    return ws, pid
+
+
+def test_date_edits_preserve_ids_progress_rewards_focus_and_fresh_chat(saved_workspace):
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+    task, phase = before["tasks"][0], before["milestones"][0]
+    start = datetime.now(timezone.utc)
+    timer = ws.start_focus(pid, task["id"], now=start)
+    ws.finish_focus(timer["token"], now=start + timedelta(seconds=65))
+    ws.update_task(pid, task["id"], "done")
+    rewards = ws.companion(pid)
+    old = ws.snapshot(pid)
+    earlier = date.today() + timedelta(days=10)
+    ws.update_project_dates(
+        pid,
+        earlier,
+        milestone_dates={phase["id"]: {"due_date": earlier}},
+        task_dates={task["id"]: earlier},
+    )
+    after = Workspace(ws.path).snapshot(pid)
+    assert after["project"]["deadline"] == earlier.isoformat()
+    assert after["tasks"][0]["id"] == task["id"]
+    assert after["tasks"][0]["completed_at"] == old["tasks"][0]["completed_at"]
+    assert after["tasks"][0]["status"] == "done"
+    assert after["focus_sessions"] == old["focus_sessions"]
+    assert ws.companion(pid) == rewards
+    assert ws.schedule_reader(str(pid))["deadline"] == earlier.isoformat()
+    assert after["milestones"][0]["rationale"] == phase["rationale"]
+
+
+def test_invalid_timeline_or_foreign_id_rolls_back_every_date(saved_workspace):
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+    with pytest.raises(ValueError, match="after the project deadline"):
+        ws.update_project_dates(pid, date.today() + timedelta(days=1))
+    assert ws.snapshot(pid) == before
+    with pytest.raises(ValueError, match="selected project"):
+        ws.update_project_dates(
+            pid, before["project"]["deadline"], task_dates={99999: date.today()}
+        )
+    assert ws.snapshot(pid) == before
+
+
+def test_delete_cascades_metadata_receipts_and_timer_without_affecting_other_project(
+    saved_workspace,
+):
+    ws, pid = saved_workspace
+    snapshot = ws.snapshot(pid)
+    due = snapshot["project"]["deadline"]
+    plan = {
+        "milestones": [
+            {"title": "Other", "due_date": due, "tasks": [{"title": "Other task", "due_date": due}]}
+        ]
+    }
+    other = ws.save_plan("Keep this", due, plan, draft_token="other")
+    ws.append_chat(pid, "user", "hello")
+    ws.companion(pid)
+    start = datetime.now(timezone.utc)
+    timer = ws.start_focus(pid, snapshot["tasks"][0]["id"], now=start)
+    ws.finish_focus(timer["token"], now=start + timedelta(seconds=5))
+    ws.start_focus(pid, snapshot["tasks"][0]["id"])
+    other_before = deepcopy(ws.snapshot(other))
+    ws.delete_project(pid)
+    assert ws.active_focus() is None
+    assert ws.snapshot(other) == other_before
+    assert [p["id"] for p in ws.list_projects()] == [other]
+    with PawgressDB(ws.path) as db:
+        for table in ("milestones", "tasks", "focus_sessions"):
+            assert (
+                db.connection.execute(
+                    f"SELECT count(*) FROM {table} WHERE project_id = ?", (pid,)
+                ).fetchone()[0]
+                == 0
+            )
+        keys = [r[0] for r in db.connection.execute("SELECT key FROM pawgress_ui_state")]
+        assert not any(k.startswith(f"project:{pid}:") for k in keys)
+        assert "draft:controls" not in keys and f"finished_focus:{timer['token']}" not in keys
+    with pytest.raises(KeyError):
+        ws.delete_project(pid)
+
+
+def test_streamlit_edit_deadline_and_delete_project(saved_workspace):
+    ws, pid = saved_workspace
+    app = run_app()
+    later = date.today() + timedelta(days=25)
+    app.date_input(key=f"edit_deadline_{pid}").set_value(later)
+    button(app, "Save project dates").click().run()
+    assert not app.exception
+    assert ws.snapshot(pid)["project"]["deadline"] == later.isoformat()
+    assert button(app, "Delete project").disabled
+    app.checkbox(key=f"confirm_delete_{pid}").check().run()
+    button(app, "Delete project").click().run()
+    assert not app.exception
+    assert ws.list_projects() == []
+    assert not run_app().exception
+
+
+def test_delete_rolls_back_rows_and_metadata_when_timer_cleanup_fails(saved_workspace, monkeypatch):
+    import sqlite3
+
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+    ws.append_chat(pid, "user", "Keep if deletion fails")
+    active = ws.start_focus(pid, before["tasks"][0]["id"])
+    original = ws._put
+
+    def fail_timer(db, key, value):
+        if key == "active_focus":
+            raise sqlite3.OperationalError("Injected cleanup failure")
+        return original(db, key, value)
+
+    monkeypatch.setattr(ws, "_put", fail_timer)
+    with pytest.raises(sqlite3.OperationalError):
+        ws.delete_project(pid)
+    assert ws.snapshot(pid) == before
+    assert ws.active_focus() == active
+    assert ws.chat_history(pid)[0]["content"] == "Keep if deletion fails"
+
+
+def test_streamlit_natural_sentence_streams_and_saves_one_reply(saved_workspace, monkeypatch):
+    ws, pid = saved_workspace
+    calls = []
+
+    def chat(self, **kwargs):
+        calls.append(kwargs)
+        kwargs["on_progress"]({"text": "**Small step**\n"})
+        kwargs["on_progress"]({"text": "Write one sentence for your draft."})
+        return {"content": "**Small step**\nWrite one sentence for your draft."}
+
+    monkeypatch.setattr(OllamaClient, "chat", chat)
+    before = ws.snapshot(pid)
+    app = run_app()
+    app.chat_input[0].set_value("im tired today only got 20mins, what can i do?").run()
+    assert not app.exception
+    assert len(calls) == 1 and calls[0]["stream"] is True
+    history = ws.chat_history(pid)
+    assert [m["role"] for m in history] == ["user", "assistant"]
+    assert history[1]["content"].startswith("**Small step**")
+    assert history[1]["activity"]["model_requests"] == 1
+    assert ws.snapshot(pid) == before
