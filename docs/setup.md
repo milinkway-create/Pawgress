@@ -8,7 +8,7 @@
 git clone https://github.com/milinkway-create/Pawgress.git
 cd Pawgress
 # PR 合并前查看本轮修改：
-git switch codex/fast-plan-generation
+git switch codex/milestone-detail
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -32,6 +32,12 @@ ollama serve
 macOS/Linux 也可用唯一的模型启动脚本 `sh scripts/start_model.sh`。应用 **Settings → Check model connection** 确认模型存在，可先点 **Load model now** 预加载。
 
 界面的 Generate plan 与 Chat 均调用同一个 HTTP 客户端。Ollama 是单独的模型服务，不再额外安装 Python ollama SDK。AI 失败会显示错误；不会偷偷替换成固定答案。
+
+## 阶段详细程度
+
+生成前可选 Milestone detail：Auto 由 AI 自行决定；Low 为 3–5 个阶段；Medium 为 5–9 个；High 为至少 10 个；As many as useful 让 AI 尽量细分有意义的阶段，避免重复凑数。5 同时属于 Low 和 Medium，按用户给出的范围保留。
+
+阶段日期和各阶段天数仍由 AI 决定，不平均分配。越详细通常等待越久；高详细程度会获得更大的输出空间。选择会随新项目一起保存，旧项目默认 Auto。
 
 ## 快速验收
 

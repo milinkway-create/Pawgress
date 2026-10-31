@@ -13,6 +13,8 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 
 ## Verification
 
+The milestone-detail revision passed 103 tests plus 10 subtests and adds user-selected count ranges and response budgets, with automated coverage for bounds, model correction and UI/persistence. Existing live latency reports remain earlier measurements, not timings for High/maximum detail.
+
 Current fast-generation checks: 92 tests plus 10 subtests, lint/format checks and two accepted live small-model plans. [Measured latency and limitations](../evaluation/REPORT.md) distinguish cold model loading from streamed generation.
 
 The current adaptive-planning smoke accepted 1/3 small-model plans and exposed remaining model/date/reasoning limitations and a tool-call failure. See [the measured report](../evaluation/REPORT.md); the earlier cleanup run below is a separate historical measurement.

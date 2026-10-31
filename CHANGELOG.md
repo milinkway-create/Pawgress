@@ -1,5 +1,16 @@
 # Changelog
 
+## Milestone detail choice — 2026-10-30
+
+- Add Auto, Low (3–5), Medium (5–9), High (10+) and As many as useful to the goal form. Preserve Auto as the default.
+- Send the selected count preference to the model and schema; validate returned counts and let the AI correct mismatches without padding or duplicating milestones.
+- Keep phase content and unequal/overlapping time allocations AI-decided. Give detailed choices more response space and explain the latency tradeoff in the UI.
+- Preserve the selection through draft review, save and reopening a project. Existing projects/receipt fingerprints retain Auto compatibility.
+- Test range boundaries, no upper count bound for High/maximum-useful, response budgets, correction behavior and interactive save/restart.
+
+
+Validation: 103 tests plus 10 unittest subtests passed locally on Python 3.12; lint/format checks passed.
+
 ## Faster plan generation — 2026-10-30
 
 - Replace the long planning prompt and repeated calendar dates with concise AI-selected project-day ranges and a short timing reason. Map chosen days exactly to calendar dates; retain AI-controlled milestone/task counts and unequal/overlapping ranges.
