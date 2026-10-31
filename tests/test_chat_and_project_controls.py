@@ -52,7 +52,7 @@ def test_free_form_chat_is_one_streamed_request_with_fresh_facts(message):
     assert len(client.requests) == result["model_requests"] == 1
     request = client.requests[0]
     assert request["stream"] is True and request["think"] is False
-    assert request["tools"] == [] and request["options"]["num_predict"] == 384
+    assert request["tools"] == [] and request["options"]["num_predict"] == 768
     assert message in request["messages"][-1]["content"]
     assert '"status":"at_risk"' in request["messages"][0]["content"]
     assert request["messages"][1]["content"] == "The design task"
@@ -73,12 +73,14 @@ def test_fast_chat_failure_keeps_context_evidence_and_does_not_accept_partial():
     assert caught.value.activity[0]["event"] == "context_read"
 
 
-def test_fast_chat_bounds_history_and_rejects_truncated_answers():
+def test_fast_chat_bounds_history_and_preserves_limited_text_with_partial_flag():
     client = StreamingClient()
     client.last_metrics = {"done_reason": "length"}
-    history = [{"role": "user", "content": "x" * 5000} for _ in range(10)]
-    with pytest.raises(AgentError, match="length limit"):
-        ask_project_agent("at-risk", "help", client=client, history=history, fast_context=True)
+    history = [{"role": "user" if i % 2 else "assistant", "content": "x" * 5000} for i in range(10)]
+    result = ask_project_agent("at-risk", "help", client=client, history=history, fast_context=True)
+    assert result["truncated"] is True
+    assert result["model_requests"] == 1
+    assert "Start with a small draft" in result["answer"]
     messages = client.requests[0]["messages"]
     assert len(messages) == 8
     assert all(len(m["content"]) == 1200 for m in messages[1:-1])
@@ -385,3 +387,92 @@ def test_repeated_quick_action_retries_without_duplicate_user_message(saved_work
     assert not app.exception
     assert [m["role"] for m in ws.chat_history(pid)] == ["user", "assistant"]
     assert len(calls) == 3
+
+
+def test_empty_budget_response_gets_one_concise_retry_using_same_fresh_context():
+    class EmptyFirst(StreamingClient):
+        def chat(self, **kwargs):
+            if not self.requests:
+                self.requests.append(kwargs)
+                self.last_metrics = {"done_reason": "length", "eval_count": 768}
+                return {"content": ""}
+            self.last_metrics = {"done_reason": "stop", "eval_count": 12}
+            return super().chat(**kwargs)
+
+    client = EmptyFirst()
+    reader = Mock(side_effect=fixture_schedule_reader)
+    result = ask_project_agent(
+        "at-risk",
+        "what is my next step",
+        client=client,
+        schedule_reader=reader,
+        history=[{"role": "user", "content": "Old question"}],
+    )
+    assert result["model_requests"] == 2 and result["truncated"] is False
+    assert len(client.requests[1]["messages"]) == 2
+    assert client.requests[1]["messages"][-1]["content"] == "what is my next step"
+    assert "at most two short sentences" in client.requests[1]["messages"][0]["content"]
+    assert result["attempt_metrics"][0]["done_reason"] == "length"
+    reader.assert_called_once_with("at-risk")
+
+
+def test_empty_budget_recovery_is_bounded_and_does_not_blame_user_question():
+    class AlwaysEmpty(StreamingClient):
+        last_metrics = {"done_reason": "length"}
+
+        def chat(self, **kwargs):
+            self.requests.append(kwargs)
+            return {"content": ""}
+
+    client = AlwaysEmpty()
+    with pytest.raises(AgentError, match="model used its reply budget") as caught:
+        ask_project_agent("at-risk", "what is my next step", client=client)
+    assert len(client.requests) == 2
+    assert "more specific" not in str(caught.value)
+
+
+def test_old_repeated_question_history_is_not_repeated_in_current_model_input():
+    client = StreamingClient()
+    history = [{"role": "assistant", "content": "Earlier advice"}] + [
+        {"role": "user", "content": "what is my next step"} for _ in range(3)
+    ]
+    ask_project_agent("at-risk", "what is my next step", client=client, history=history)
+    messages = client.requests[0]["messages"]
+    assert sum(m["content"] == "what is my next step" for m in messages) == 1
+    assert len(messages) == 3
+
+
+def test_streamlit_limited_reply_is_visible_saved_and_can_be_continued(
+    saved_workspace, monkeypatch
+):
+    ws, pid = saved_workspace
+    calls = []
+
+    def chat(self, **kwargs):
+        calls.append(kwargs)
+        self.last_metrics = {"done_reason": "length" if len(calls) == 1 else "stop"}
+        content = (
+            "**Next step**\nStart the draft."
+            if len(calls) == 1
+            else "Write the first sentence, then review it."
+        )
+        kwargs["on_progress"]({"text": content})
+        return {"content": content}
+
+    monkeypatch.setattr(OllamaClient, "chat", chat)
+    before = ws.snapshot(pid)
+    app = run_app()
+    app.chat_input[0].set_value("what is my next step").run()
+    assert not app.exception and not app.warning
+    history = ws.chat_history(pid)
+    assert history[-1]["content"] == "**Next step**\nStart the draft."
+    assert history[-1]["activity"]["truncated"] is True
+    assert any("Partial answer" in c.value for c in app.caption)
+    button(app, "Continue reply").click().run()
+    assert not app.exception and not app.warning
+    history = ws.chat_history(pid)
+    assert len(history) == 4 and history[-1]["activity"]["truncated"] is False
+    assert history[-2]["content"].startswith("Please continue")
+    assert any(m["content"].endswith("Start the draft.") for m in calls[1]["messages"])
+    assert not any(b.label == "Continue reply" for b in app.button)
+    assert ws.snapshot(pid) == before

@@ -7,6 +7,7 @@ from threading import Thread
 
 import pytest
 
+from agent import ask_project_agent
 from model_client import ModelError, OllamaClient, normalize_host
 
 
@@ -101,6 +102,31 @@ def test_streamed_chat_joins_complete_json_and_reports_real_progress():
     assert requests[0]["keep_alive"] == "15m"
     assert updates[-1]["characters"] == len(result["content"])
     assert client.last_metrics["eval_count"] == 15
+
+
+def test_actual_length_finished_http_stream_preserves_labeled_chat_content():
+    frames = [
+        {
+            "message": {"role": "assistant", "content": "**Next step**\nWrite your draft."},
+            "done": False,
+        },
+        {
+            "message": {"role": "assistant", "content": ""},
+            "done": True,
+            "done_reason": "length",
+            "eval_count": 768,
+        },
+    ]
+    body = b"\n".join(json.dumps(frame).encode() for frame in frames) + b"\n"
+    with endpoint(body) as (host, requests):
+        result = ask_project_agent(
+            "at-risk", "what is my next step", client=OllamaClient(host=host)
+        )
+    assert "Write your draft." in result["answer"]
+    assert result["truncated"] is True and result["model_requests"] == 1
+    assert len(requests) == 1
+    assert requests[0]["options"]["num_predict"] == 768
+    assert requests[0]["think"] is False and requests[0]["stream"] is True
 
 
 def test_interrupted_stream_never_becomes_an_accepted_partial_answer():

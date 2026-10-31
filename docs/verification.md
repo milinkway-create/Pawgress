@@ -17,3 +17,7 @@ Offline tests use scripted model clients and real temporary databases where rele
 ## Current chat and project controls
 
 The new UI chat uses one streamed context-grounded model request; the original CLI tool evaluation remains available. [Live chat evidence and limitations](../evaluation/results/chat-speed-smoke.json) includes protocol success, latency and explicit status/language quality failures. See the [evaluation report](../evaluation/REPORT.md) before presenting these numbers. Offline coverage includes free-form UI typing, reply streaming/persistence, date consistency, completion/focus preservation and atomic deletion cleanup.
+
+## Current output-limit handling
+
+A completed chat stream with `done_reason=length` now retains nonempty text as explicitly partial and offers continuation. Empty limited replies get at most one concise retry. Disconnections and incomplete plan JSON remain rejected. Regression coverage includes the exact question `what is my next step`, old repeated history, real HTTP length frames, Streamlit partial-label/save/continue, and bounded recovery. Historical reports that counted truncated-chat rejection describe the earlier behavior.
