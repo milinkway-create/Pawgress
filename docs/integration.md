@@ -9,7 +9,7 @@ The runtime has one path from UI to persistence and one Ollama transport. There 
 | `planner.py` and `agent.py` | `model_client.OllamaClient` | Shared host, transport and error handling |
 | `planner.py`, `db.py`, `progress.py`, `agent.py` | `validation.py` | Common date/text/plan/timestamp rules |
 | `Workspace` | `PawgressDB` and `assess_progress` | Read/write authoritative rows; calculate one progress result |
-| `agent.ask_project_agent` | Injected `Workspace.schedule_reader` | Model-requested read-only access to fresh selected-project facts |
+| `agent.ask_project_agent` | Injected `Workspace.schedule_reader` | Fresh selected-project context for UI chat; optional model-requested tool evaluation |
 
 `app.py` contains views and navigation; model protocol, business validation and persistence remain outside it. The view file is intentionally kept together for this small Streamlit prototype; splitting every panel into a new file would add navigation overhead without removing duplicated behavior.
 
@@ -39,7 +39,7 @@ The transport requests compact `start_day`, `end_day`, task `day` and one short 
 
 The user supplies the goal and project start/deadline. The model chooses how many milestones/tasks are useful and each phase's date range and timing rationale. There is no preferred three-stage count, equal-day split or programmed allocation formula. Independent phases may overlap; the rationale should explain why. A displayed duration is only inclusive date arithmetic on the AI's choices, not a Python scheduling decision. For example, four phases totalling 11 phase-days can fit a 10-day window with a justified one-day overlap.
 
-Generation requires explicit ranges and explanations. If parsing/consistency validation fails, the actual failed output and error are sent back to the model for one correction. Python never clamps or redistributes dates. Persistent invalid output is rejected without saving. Model calls use a 180-second socket timeout in the app; this is not a strict total wall-clock deadline. One correction can mean two generation calls. Loading is separate and the model is kept resident for 15 minutes. Planning disables separate thinking output, uses compact JSON, uses a detail-dependent response budget (1,536 tokens for the default Auto option), streams real progress, and does not resend a whole failed plan during correction. A cut-off stream is rejected; no partial draft is saved. The single-call baseline evaluator disables correction retries to keep the comparison budget explicit.
+Generation requires explicit ranges and explanations. If parsing/consistency validation fails, the original compact request and specific error are sent to the model for one correction. Python never clamps or redistributes dates. Persistent invalid output is rejected without saving. Model calls use a 180-second socket timeout in the app; this is not a strict total wall-clock deadline. One correction can mean two generation calls. Loading is separate and the model is kept resident for 15 minutes. Planning disables separate thinking output, uses compact JSON, uses a detail-dependent response budget (1,536 tokens for the default Auto option), streams real progress, and does not resend a whole failed plan during correction. A cut-off stream is rejected; no partial draft is saved. The single-call baseline evaluator disables correction retries to keep the comparison budget explicit.
 
 SQLite adds nullable project/phase start dates and phase rationale columns on opening an older database. Rows, IDs and receipts are preserved; missing historical dates/reasons stay null. The migration is idempotent. New ranges/reasons survive draft approval and reopening the workspace.
 
@@ -55,9 +55,17 @@ First completion earns a treat; two unique task claims unlock a ball; completed 
 
 ## Read-only chat
 
-The model gets up to 12 recent selected-project user/assistant messages, each capped at 4,000 characters, plus the latest question. Metadata and system-role messages are excluded from history. Every question still requires a fresh `check_schedule` call with exactly the selected project ID; no write tool exists.
+The UI uses `ask_project_agent(..., fast_context=True)`: read and validate the selected project's current SQLite snapshot once, then pass it directly to one streamed model request. It avoids a model round trip just to request data already identified by the selected project. The original two-request `check_schedule` tool protocol remains available for CLI/course tool-use evaluation; old reports measure that path, not the current UI.
 
-The validated tool result includes project name, assessment date, deadline, status/reason, source, tasks, completion counts and `next_task`. Next-task selection excludes done tasks and prioritizes blocked work, then date/ID. Missing or invalid data produces a structured error. Synthetic fixtures always receive a code-added demo label. Final natural-language claims still need evaluation; the visible tool result remains authoritative.
+UI conversation history is limited to six recent user/assistant messages, each at most 1,200 characters. System-role history and activity metadata are excluded. Fresh context includes the goal, name, assessment date, deadline, status/reason, tasks, completion counts and unfinished `next_task`. The snapshot is authoritative over older conversation. Ordinary wording, typos, emotions, Chinese/English and deadline shorthand are handled by model instructions and examples, rather than a keyword router. Ambiguous messages can receive a clarifying question. Understanding is model-dependent; prompts do not guarantee factual or semantic correctness.
+
+Thinking is disabled and replies use a 384-token ceiling. Real content chunks update a chat placeholder at most every 80 ms. Only a completed, nonempty, nontruncated reply is saved; interrupted replies leave a retry option without a duplicate user message. Evidence records context, model, total/first-token latency, request count and generation metrics. No automatic task or date writes are available to chat. Bold Markdown is preserved.
+
+## Edit dates and delete projects
+
+**Manage project** exposes the deadline and optional milestone/task date fields. `Workspace.update_project_dates` delegates validation and writes to `PawgressDB.update_project_dates`: validate the entire resulting timeline using shared date rules, then update records in one transaction. Earlier deadlines require conflicting phase/task dates to be edited in the same form. No automatic day redistribution occurs. IDs, statuses, completion timestamps, focus history, chat and rewards survive date edits; progress and future chat read the new dates.
+
+Deletion requires a UI confirmation checkbox. `Workspace.delete_project` deletes canonical project rows via SQLite cascades and removes namespaced UI metadata, saved-draft/focus receipts and any matching active timer in the same transaction. Unrelated projects and settings remain. The UI clears stale widget selection state after deletion. Deleted data cannot be restored through the app.
 
 ## Model startup and streaming
 

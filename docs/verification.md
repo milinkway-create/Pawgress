@@ -13,3 +13,7 @@ Current measurements and limitations have one home: [evaluation/REPORT.md](../ev
 | [Week 9 SQLite check](../evaluation/results/week9-e2e-results.json) | Real generated plan → temporary SQLite → live schedule agent |
 
 Offline tests use scripted model clients and real temporary databases where relevant. Live evaluations call the actual model. Neither a valid schema nor a successful tool call establishes semantic answer quality. For a classroom demonstration, run a fresh goal through the UI using the presentation machine and selected model.
+
+## Current chat and project controls
+
+The new UI chat uses one streamed context-grounded model request; the original CLI tool evaluation remains available. [Live chat evidence and limitations](../evaluation/results/chat-speed-smoke.json) includes protocol success, latency and explicit status/language quality failures. See the [evaluation report](../evaluation/REPORT.md) before presenting these numbers. Offline coverage includes free-form UI typing, reply streaming/persistence, date consistency, completion/focus preservation and atomic deletion cleanup.

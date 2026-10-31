@@ -80,3 +80,13 @@ The current live command includes agent cases and the temporary real SQLite chec
 For the smaller measured run use `--model qwen3:0.6b`; add `--cases 3` to `evaluation.run`. Defaults run all six planning goals. Scripts never start/download a model implicitly. Use `--output` to preserve a new comparison instead of overwriting the latest report.
 
 Next evaluation: run the default model on the presentation machine, rate relevance/feasibility and factual grounding independently, include time-constrained and adversarial requests, and collect informal user feedback with explicit sample counts. Historical October 16 default-model timings in `evaluation/results/legacy-model-verification.json` are provenance, not new benchmark results.
+
+## Streamed UI chat check — 2026-10-30
+
+The UI now reads fresh verified context directly and makes one streamed model request, rather than the earlier two-request model/tool protocol. That protocol remains available for course tool-use evaluation. The revised prompt includes natural-language instructions and examples, deadline shorthand and short Markdown headings; replies are limited to 384 tokens and thinking is disabled. This changes measured behavior; earlier chat timings do not measure this UI path.
+
+A warm CPU smoke using Qwen3:0.6b, four threads and real temporary SQLite returned 4/4 complete context replies. First content took **0.343–2.842 s**, total **2.300–6.346 s**. All five attempted cases left saved data unchanged. The legacy tool-request baseline failed to call the tool, so a successful paired speedup cannot be calculated. Cold preload time is recorded separately, not included in case latency. The default Qwen3:4b model and the user's laptop were not measured.
+
+Manual review is mixed: the deadline-shorthand answer directed the user to Manage project, and 20-minute/stuck messages received small-step suggestions. However, the status answer contradicted the saved `behind` status and an English message received Chinese. Generic example copying also limits task-specific usefulness. These are **model answer-quality failures**, despite complete streaming/protocol success. Do not claim universal natural-language understanding or improved factual accuracy. Larger held-out tests on the actual demo model remain necessary. The initial prompt-only attempts also showed refusals and misinterpreted deadline shorthand; examples improved those cases but did not solve grounding/language adherence.
+
+[Raw messages, answers, metrics and review](results/chat-speed-smoke.json). Offline tests separately verify one request, token delivery, fresh context, bounded history, rejected truncation, real UI typing/retry, atomic date edits and deletion cleanup/rollback; they do not measure semantic understanding.

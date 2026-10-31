@@ -8,7 +8,7 @@
 git clone https://github.com/milinkway-create/Pawgress.git
 cd Pawgress
 # PR 合并前查看本轮修改：
-git switch codex/milestone-detail
+git switch codex/chat-project-controls
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -80,3 +80,15 @@ python -m scripts.demo_minyun_storage --show
 ```
 
 存储演示只重建 `data/local/minyun_showcase.sqlite3`，不修改正常应用数据库。示例 CSV 是 SQLite 的导出，不是第二份事实来源。
+
+## 自然语言聊天和项目管理
+
+聊天可直接输入普通句子，例如 `im tired, only got 20 mins`、`这个任务卡住了，先做什么？`，不需要固定命令。聊天读取最新项目资料后只调用一次模型，边生成边显示；回复保留粗体标题。模型较小或硬件较慢时仍可能误解或等待，不能保证每句话都正确。
+
+在已保存项目顶部展开 **Manage project · edit dates or delete**：
+
+- 修改 **Project deadline**，点击 **Save project dates**。
+- 如果截止日期提前，展开 **Milestone and task dates**，一起调整冲突的阶段/任务日期再保存。系统检查日期一致性，但不平均分配或自动挪动日期。
+- 删除项目：勾选永久删除确认，再点击 **Delete project**。会删除该项目的任务、聊天、奖励、专注记录及正在运行的专注计时；其他项目不受影响。
+
+聊天只提供建议，改日期和删除必须通过上述按钮操作。

@@ -162,6 +162,7 @@ class OllamaClient:
                     on_progress(
                         {
                             "stage": "generating",
+                            "text": text,
                             "characters": count,
                             "elapsed_seconds": time.monotonic() - started,
                         }
@@ -184,7 +185,7 @@ class OllamaClient:
         if not done:
             raise ModelError(
                 "incomplete_model_response",
-                "The model connection ended before the plan was complete. Retry; no partial plan was saved.",
+                "The model connection ended before the response was complete. Retry; no partial response was saved.",
             )
         result = {"role": "assistant", "content": "".join(parts)}
         if tool_calls:

@@ -502,6 +502,88 @@ def project_summary(snapshot: dict, assessment: dict) -> None:
             )
 
 
+def manage_project(snapshot: dict) -> None:
+    project = snapshot["project"]
+    project_id = project["id"]
+    with st.expander("Manage project · edit dates or delete"):
+        st.markdown("**Project deadline**")
+        st.caption(
+            "Change the deadline below. Expand timeline dates if milestones or tasks also need new dates. Dates are saved together; existing progress is preserved."
+        )
+        with st.form(f"project_dates_{project_id}"):
+            deadline = st.date_input(
+                "Project deadline",
+                value=date.fromisoformat(project["deadline"]),
+                key=f"edit_deadline_{project_id}",
+            )
+            milestone_dates, task_dates = {}, {}
+            with st.expander("Milestone and task dates"):
+                for phase in snapshot["milestones"]:
+                    st.markdown(f"**{escape(phase['title'])}**")
+                    start, end = st.columns(2)
+                    phase_start = start.date_input(
+                        f"Start · {phase['title']}",
+                        value=date.fromisoformat(phase["start_date"])
+                        if phase.get("start_date")
+                        else None,
+                        key=f"edit_phase_start_{project_id}_{phase['id']}",
+                    )
+                    phase_end = end.date_input(
+                        f"End · {phase['title']}",
+                        value=date.fromisoformat(phase["due_date"]),
+                        key=f"edit_phase_end_{project_id}_{phase['id']}",
+                    )
+                    milestone_dates[phase["id"]] = {
+                        "start_date": phase_start,
+                        "due_date": phase_end,
+                    }
+                    for task in snapshot["tasks"]:
+                        if task["milestone_id"] == phase["id"]:
+                            task_dates[task["id"]] = st.date_input(
+                                f"Due · {task['title']}",
+                                value=date.fromisoformat(task["due_date"]),
+                                key=f"edit_task_due_{project_id}_{task['id']}",
+                            )
+            save = st.form_submit_button("Save project dates")
+        if save:
+            try:
+                workspace().update_project_dates(
+                    project_id, deadline, milestone_dates=milestone_dates, task_dates=task_dates
+                )
+                notice("Project dates saved. Your progress and chat now use the updated timeline.")
+                st.rerun()
+            except (ValueError, KeyError, sqlite3.Error) as error:
+                display_error(error)
+        st.divider()
+        st.markdown("**Delete project**")
+        confirm = st.checkbox(
+            "Delete this project, its tasks, chat, rewards and focus records permanently.",
+            key=f"confirm_delete_{project_id}",
+        )
+        if st.button("Delete project", key=f"delete_project_{project_id}", disabled=not confirm):
+            try:
+                workspace().delete_project(project_id)
+                for key in list(st.session_state):
+                    if key.startswith(
+                        (
+                            "edit_",
+                            "confirm_delete_",
+                            "task_status_",
+                            "task_loaded_",
+                            "task_filter_",
+                            "focus_task_",
+                            "chat_error_",
+                        )
+                    ):
+                        st.session_state.pop(key, None)
+                st.session_state.pop("finished_session_id", None)
+                st.session_state.pending_project = None
+                notice("Project deleted.")
+                st.rerun()
+            except (ValueError, KeyError, sqlite3.Error) as error:
+                display_error(error)
+
+
 def task_panel(snapshot: dict, all_tasks: bool = False) -> None:
     project_id = snapshot["project"]["id"]
     with st.container(key="task_panel"):
@@ -846,12 +928,13 @@ def chat_panel(project_id: int | None) -> None:
         eyebrow("YOUR PROJECT AGENT")
         st.subheader("Plan with Pawgress")
         st.caption("A clear next step, with a little company along the way.")
-        with st.container(height=380, border=False, key="chat_history", autoscroll=True):
+        conversation = st.container(height=380, border=False, key="chat_history", autoscroll=True)
+        with conversation:
             history = ws.chat_history(project_id) if project_id else []
             if not history:
                 with st.chat_message("assistant", avatar=str(ROOT / "assets" / "logo.png")):
                     st.write(
-                        "What changed since your last update? Ask about your progress, priorities or a task that needs attention."
+                        "Tell me what’s on your mind—‘I’m stuck’, ‘I only have 20 minutes’, or a question about your project. English and 中文 are welcome."
                         if project_id
                         else "Start with a goal and save your plan. Then we can check your real progress together."
                     )
@@ -878,14 +961,14 @@ def chat_panel(project_id: int | None) -> None:
                 if column.button(label, key=f"chat_{label}_{project_id}", width="stretch"):
                     prompt = question
         typed = st.chat_input(
-            "Ask about your project…",
+            "Tell me what’s on your mind…",
             key=f"chat_input_{project_id}",
             disabled=project_id is None,
             max_chars=2000,
         )
         prompt = typed or prompt
         st.caption(
-            "Reads your saved project. Schedule queries are read-only; date changes are not applied automatically."
+            "Understands everyday messages and reads your saved project. Use Manage project to edit dates or delete; chat suggestions do not change saved work."
         )
         last_error = st.session_state.get(f"chat_error_{project_id}")
         if last_error:
@@ -902,7 +985,23 @@ def chat_panel(project_id: int | None) -> None:
                     if prefs["companion_tone"] == "direct"
                     else "Use a warm, encouraging tone."
                 )
-                with st.spinner("Checking your saved project…", show_time=True):
+                with conversation:
+                    if not retry:
+                        with st.chat_message("user"):
+                            st.markdown(prompt)
+                    with st.chat_message("assistant", avatar=str(ROOT / "assets" / "logo.png")):
+                        live_reply = st.empty()
+                reply_parts = []
+                last_render = [0.0]
+
+                def show_token(text):
+                    reply_parts.append(text)
+                    now = time.monotonic()
+                    if now - last_render[0] >= 0.08:
+                        live_reply.markdown("".join(reply_parts) + " ▌")
+                        last_render[0] = now
+
+                with st.spinner("Replying with your saved project in mind…", show_time=True):
                     result = ask_project_agent(
                         str(project_id),
                         prompt + "\nResponse preference: " + style,
@@ -911,6 +1010,8 @@ def chat_panel(project_id: int | None) -> None:
                         ),
                         client=AgentClient(host=prefs["ollama_host"], timeout=180),
                         model=prefs["model"],
+                        fast_context=True,
+                        on_token=show_token,
                         history=history[:-1]
                         if retry and history and history[-1]["role"] == "user"
                         else history,
@@ -923,6 +1024,9 @@ def chat_panel(project_id: int | None) -> None:
                         "events": result["activity"],
                         "model": result["model"],
                         "elapsed_seconds": result["elapsed_seconds"],
+                        "first_token_seconds": result.get("first_token_seconds"),
+                        "model_requests": result.get("model_requests"),
+                        "metrics": result.get("metrics", {}),
                     },
                 )
                 st.session_state.pop(f"chat_error_{project_id}", None)
@@ -1037,6 +1141,7 @@ def main() -> None:
                     welcome_preview()
             else:
                 snapshot = ws.snapshot(selected)
+                manage_project(snapshot)
                 assessment = ws.assessment(selected, as_of=local_today())
                 if navigation == "Overview":
                     project_summary(snapshot, assessment)

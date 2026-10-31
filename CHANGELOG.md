@@ -1,5 +1,16 @@
 # Changelog
 
+## Streamed chat and project controls — 2026-10-30
+
+- Use fresh validated project context in one streamed UI chat request, removing the extra model tool-request round trip. Keep the original tool protocol for CLI/course evaluation.
+- Add conversational instructions/examples for natural wording, typos, follow-ups, English/Chinese and deadline shorthand; cap recent history and reply length, disable thinking, and preserve first-token/generation metrics.
+- Show reply chunks as they arrive; save only completed replies and preserve outage retry without duplicate user messages.
+- Make page/panel headlines and Markdown emphasis bolder.
+- Add Manage project: edit deadline and milestone/task dates atomically without replacing IDs, statuses, focus records or rewards. Validate conflicts rather than automatically splitting or moving dates.
+- Add confirmed deletion, cascading canonical records and cleaning project metadata, receipts and active timers while preserving unrelated projects.
+
+Validation: 116 tests plus 10 unittest subtests passed locally; Ruff lint/format and diff checks passed. Live CPU smoke streamed four context replies in 2.300–6.346 seconds total, with first content in 0.343–2.842 seconds. Small-model status/language failures and unmeasured default-model limits are preserved in `evaluation/REPORT.md`.
+
 ## Milestone detail choice — 2026-10-30
 
 - Add Auto, Low (3–5), Medium (5–9), High (10+) and As many as useful to the goal form. Preserve Auto as the default.

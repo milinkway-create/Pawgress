@@ -10,6 +10,8 @@ Planning uses a concise streamed response. The model chooses project-day ranges,
 
 Choose milestone detail before generating: **Auto**, **Low (3–5)**, **Medium (5–9)**, **High (10+)**, or **As many as useful**. The AI chooses the actual breakdown and dates within that preference. More detail can take longer; detailed plans receive more response space.
 
+Chat accepts everyday English/Chinese messages and streams a concise answer after reading fresh saved-project context in one model request. **Manage project** lets you edit the deadline and milestone/task dates or confirm deletion. Date edits preserve completion and focus history; chat itself does not change saved records.
+
 ## Run
 
 Python 3.11+ is required. From the repository root:
