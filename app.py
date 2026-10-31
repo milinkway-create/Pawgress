@@ -202,6 +202,18 @@ def welcome_preview() -> None:
             </div></div>""")
 
 
+def milestone_timing(milestone: dict) -> str:
+    """Display the length of AI-selected dates; never allocate or change them."""
+    end = pretty_day(milestone["due_date"])
+    if not milestone.get("start_date"):
+        return f"Due {end}"
+    start = date.fromisoformat(milestone["start_date"])
+    days = (date.fromisoformat(milestone["due_date"]) - start).days + 1
+    if days < 1:
+        return f"{pretty_day(start.isoformat())} – {end} · check start/end dates"
+    return f"{pretty_day(start.isoformat())} – {end} · {days} calendar day(s)"
+
+
 def goal_form() -> None:
     with st.container(key="goal_panel"):
         eyebrow("A NEW CHAPTER")
@@ -218,16 +230,24 @@ def goal_form() -> None:
                 max_chars=3000,
                 key="goal_text",
             )
+            start = st.date_input(
+                "Project start date",
+                value=planning_start_day(),
+                min_value=planning_start_day(),
+                key="goal_start",
+            )
             deadline = st.date_input(
                 "Target date",
                 value=local_today() + timedelta(days=21),
-                min_value=planning_start_day() + timedelta(days=1),
+                min_value=planning_start_day(),
                 key="goal_deadline",
             )
             submitted = st.form_submit_button(
                 "Generate plan", type="primary", icon=":material/auto_awesome:"
             )
-        st.caption("Uses your local Ollama model. Your draft is saved only after approval.")
+        st.caption(
+            "The AI chooses the milestone count and time allocation from your goal and project period. Your draft is saved only after approval."
+        )
         if submitted:
             if not goal.strip():
                 st.error("Add a goal so Pawgress knows what you want to achieve.")
@@ -240,12 +260,13 @@ def goal_form() -> None:
                             deadline.isoformat(),
                             model=settings["model"],
                             client=PlanningClient(host=settings["ollama_host"], timeout=180),
-                            start_date=planning_start_day().isoformat(),
+                            start_date=start.isoformat(),
                         )
                     st.session_state.draft = {
                         "title": title.strip() or goal.strip()[:70],
                         "goal": goal.strip(),
                         "deadline": deadline.isoformat(),
+                        "start_date": start.isoformat(),
                         "plan": plan,
                         "source": "ai",
                         "token": uuid4().hex,
@@ -280,6 +301,14 @@ def review_plan() -> None:
         st.write(draft["goal"])
         with st.form(f"review_{token}"):
             title = st.text_input("Project name", value=draft["title"], max_chars=100)
+            project_start = None
+            if draft.get("start_date"):
+                project_start = st.date_input(
+                    "Project start date",
+                    value=date.fromisoformat(draft["start_date"]),
+                    min_value=planning_start_day(),
+                    key=f"project_start_{token}",
+                )
             deadline = st.date_input(
                 "Project deadline",
                 value=date.fromisoformat(draft["deadline"]),
@@ -294,11 +323,31 @@ def review_plan() -> None:
                         key=f"m_title_{token}_{index}",
                         max_chars=150,
                     )
+                    phase_start = None
+                    rationale = None
+                    if milestone.get("start_date"):
+                        phase_start = st.date_input(
+                            f"Milestone {index + 1} start",
+                            value=date.fromisoformat(milestone["start_date"]),
+                            key=f"m_start_{token}_{index}",
+                        )
                     due = st.date_input(
                         f"Milestone {index + 1} target",
                         value=date.fromisoformat(milestone["due_date"]),
                         key=f"m_due_{token}_{index}",
                     )
+                    if phase_start is not None:
+                        st.caption(
+                            milestone_timing(
+                                {"start_date": phase_start.isoformat(), "due_date": due.isoformat()}
+                            )
+                        )
+                    if milestone.get("rationale"):
+                        rationale = st.text_area(
+                            f"Why this time allocation · milestone {index + 1}",
+                            value=milestone["rationale"],
+                            key=f"m_rationale_{token}_{index}",
+                        )
                     tasks = st.data_editor(
                         [
                             {"title": t["title"], "due_date": date.fromisoformat(t["due_date"])}
@@ -330,11 +379,14 @@ def review_plan() -> None:
                                 else task_date,
                             }
                         )
-                    milestones.append(
-                        {"title": m_title, "due_date": due.isoformat(), "tasks": clean_tasks}
-                    )
+                    phase = {"title": m_title, "due_date": due.isoformat(), "tasks": clean_tasks}
+                    if phase_start is not None:
+                        phase["start_date"] = phase_start.isoformat()
+                    if rationale is not None:
+                        phase["rationale"] = rationale
+                    milestones.append(phase)
             st.caption(
-                f"Use dates on or after {pretty_day(planning_start_day().isoformat())}. Tasks must fit their milestone and project deadline. New tasks start as To do."
+                f"Use dates on or after {pretty_day((project_start or planning_start_day()).isoformat())}. Tasks must fit their milestone and project deadline. New tasks start as To do."
             )
             approved = st.checkbox("I’ve reviewed the tasks, milestones and dates.")
             saved = st.form_submit_button("Save plan", type="primary", icon=":material/check:")
@@ -345,15 +397,12 @@ def review_plan() -> None:
                 st.warning("Give your project a name.")
             else:
                 try:
-                    clean = validate_plan({"milestones": milestones}, deadline.isoformat())
-                    earliest = planning_start_day().isoformat()
-                    dates = [
-                        deadline.isoformat(),
-                        *[m["due_date"] for m in clean["milestones"]],
-                        *[t["due_date"] for m in clean["milestones"] for t in m["tasks"]],
-                    ]
-                    if any(value < earliest for value in dates):
-                        raise PlanValidationError(f"Use target dates on or after {earliest}.")
+                    earliest = max(
+                        project_start or planning_start_day(), planning_start_day()
+                    ).isoformat()
+                    clean = validate_plan(
+                        {"milestones": milestones}, deadline.isoformat(), start_date=earliest
+                    )
                     project_id = workspace().save_plan(
                         draft["goal"],
                         deadline,
@@ -361,6 +410,7 @@ def review_plan() -> None:
                         title=title,
                         draft_token=token,
                         source=draft["source"],
+                        start_date=project_start,
                     )
                     workspace().snapshot(project_id)
                     st.session_state.pending_project = project_id
@@ -388,7 +438,7 @@ def project_summary(snapshot: dict, assessment: dict) -> None:
                 f'<span class="pg-chip {assessment["status"]}">{PROGRESS_LABELS[assessment["status"]]}</span>'
             )
             st.caption(
-                f"Due {pretty_day(project['deadline'])} · {len(snapshot['milestones'])} milestones"
+                f"{milestone_timing({'start_date': project.get('start_date'), 'due_date': project['deadline']})} · {len(snapshot['milestones'])} milestones"
             )
             st.progress(
                 assessment["percent_complete"] / 100,
@@ -572,9 +622,9 @@ def saved_timeline(snapshot: dict, assessment: dict) -> None:
             tasks = [t for t in snapshot["tasks"] if t["milestone_id"] == milestone["id"]]
             completed = sum(t["status"] == "done" for t in tasks)
             st.markdown(f"**{escape(milestone['title'])}**")
-            st.caption(
-                f"{pretty_day(milestone['due_date'])} · {completed}/{len(tasks)} tasks complete"
-            )
+            st.caption(f"{milestone_timing(milestone)} · {completed}/{len(tasks)} tasks complete")
+            if milestone.get("rationale"):
+                st.caption(milestone["rationale"])
             st.progress(completed / len(tasks) if tasks else 0)
             with st.expander(f"View steps · {milestone['title']}"):
                 for task in tasks:

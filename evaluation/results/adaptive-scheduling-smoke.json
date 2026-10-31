@@ -1,0 +1,102 @@
+{
+  "recorded_at_utc": "2026-10-31T03:53:39.004960+00:00",
+  "model": "qwen3:0.6b",
+  "runtime": {
+    "version": "0.40.13"
+  },
+  "project_start_date": "2030-01-01",
+  "project_deadline": "2030-01-10",
+  "calendar_days": 10,
+  "cpu_threads": 4,
+  "runtime_env": {
+    "LLAMA_ARG_REPACK": "0"
+  },
+  "cases": [
+    {
+      "goal": "Finish a group project: agree scope, research, write a report, integrate teammates work and rehearse a five-minute presentation. Research and integration need most effort.",
+      "accepted": false,
+      "error_type": "PlanValidationError",
+      "error_message": "The model's plan is still invalid after 2 attempt(s): Milestone 'Write a Report' is after the project deadline.",
+      "request_count": 2,
+      "elapsed_seconds": 140.494,
+      "raw_model_outputs": [
+        "{\n  \"milestones\": [\n    {\n      \"title\": \"Agree Scope\",\n      \"start_date\": \"2030-01-01\",\n      \"due_date\": \"2030-01-05\",\n      \"rationale\": \"This milestone ensures alignment between team members and stakeholders, which is critical for the project's success. It requires collaboration and review to finalize the scope, which is the most effort-intensive phase. It must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for stakeholder alignment and project scope validation.\",\n      \"tasks\": [\n        {\n          \"title\": \"Conduct stakeholder interviews\",\n          \"due_date\": \"2030-01-05\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Research\",\n      \"start_date\": \"2030-01-06\",\n      \"due_date\": \"2030-01-10\",\n      \"rationale\": \"Research is the most effort-intensive phase. It requires time to gather and analyze data, which is necessary for the project's foundation. This phase must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for thorough research and data collection. The project period allows for some flexibility in the duration of this phase.\",\n      \"tasks\": [\n        {\n          \"title\": \"Conduct literature review\",\n          \"due_date\": \"2030-01-10\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Write a Report\",\n      \"start_date\": \"2030-01-11\",\n      \"due_date\": \"2030-01-15\",\n      \"rationale\": \"Writing a report is a critical task that requires time to organize and finalize the content. It must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for thorough content creation and review. The project period allows for some flexibility in the duration of this phase.\",\n      \"tasks\": [\n        {\n          \"title\": \"Draft and revise the report\",\n          \"due_date\": \"2030-01-15\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Integrate Teamwork\",\n      \"start_date\": \"2030-01-16\",\n      \"due_date\": \"2030-01-20\",\n      \"rationale\": \"Integrating teammates' work is a critical phase that requires time to collaborate and finalize the project. It must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for teamwork and collaboration. The project period allows for some flexibility in the duration of this phase.\",\n      \"tasks\": [\n        {\n          \"title\": \"Collaborate with teammates\",\n          \"due_date\": \"2030-01-20\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Rehearse Presentation\",\n      \"start_date\": \"2030-01-21\",\n      \"due_date\": \"2030-01-25\",\n      \"rationale\": \"Rehearsing a five-minute presentation is a critical task that requires time to practice and refine the delivery. It must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for practice and improvement. The project period allows for some flexibility in the duration of this phase.\",\n      \"tasks\": [\n        {\n          \"title\": \"Practice and refine the presentation\",\n          \"due_date\": \"2030-01-25\"\n        }\n      ]\n    }\n  ]\n}",
+        "{\n  \"milestones\": [\n    {\n      \"title\": \"Agree Scope\",\n      \"start_date\": \"2030-01-01\",\n      \"due_date\": \"2030-01-05\",\n      \"rationale\": \"This milestone ensures alignment between team members and stakeholders, which is critical for the project's success. It must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for stakeholder alignment and project scope validation.\",\n      \"tasks\": [\n        {\n          \"title\": \"Conduct stakeholder interviews\",\n          \"due_date\": \"2030-01-05\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Research\",\n      \"start_date\": \"2030-01-06\",\n      \"due_date\": \"2030-01-10\",\n      \"rationale\": \"Research is the most effort-intensive phase. It requires time to gather and analyze data, which is necessary for the project's foundation. This phase must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for thorough research and data collection. The project period allows for some flexibility in the duration of this phase.\",\n      \"tasks\": [\n        {\n          \"title\": \"Conduct literature review\",\n          \"due_date\": \"2030-01-10\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Write a Report\",\n      \"start_date\": \"2030-01-11\",\n      \"due_date\": \"2030-01-15\",\n      \"rationale\": \"Writing a report is a critical task that requires time to organize and finalize the content. It must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for thorough content creation and review. The project period allows for some flexibility in the duration of this phase.\",\n      \"tasks\": [\n        {\n          \"title\": \"Draft and revise the report\",\n          \"due_date\": \"2030-01-15\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Integrate Teamwork\",\n      \"start_date\": \"2030-01-16\",\n      \"due_date\": \"2030-01-20\",\n      \"rationale\": \"Integrating teammates' work is a critical phase that requires time to collaborate and finalize the project. It must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for teamwork and collaboration. The project period allows for some flexibility in the duration of this phase.\",\n      \"tasks\": [\n        {\n          \"title\": \"Collaborate with teammates\",\n          \"due_date\": \"2030-01-20\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Rehearse Presentation\",\n      \"start_date\": \"2030-01-21\",\n      \"due_date\": \"2030-01-25\",\n      \"rationale\": \"Rehearsing a five-minute presentation is a critical task that requires time to practice and refine the delivery. It must be completed before the project starts to avoid delays in other phases. There is no overlap with other milestones, and the time is justified by the need for practice and improvement. The project period allows for some flexibility in the duration of this phase.\",\n      \"tasks\": [\n        {\n          \"title\": \"Practice and refine the presentation\",\n          \"due_date\": \"2030-01-25\"\n        }\n      ]\n    }\n  ]\n}"
+      ]
+    },
+    {
+      "goal": "Prepare one job application using an already finished resume: tailor one short cover letter, proofread and submit. Avoid unnecessary project phases.",
+      "plan": {
+        "milestones": [
+          {
+            "title": "Draft Cover Letter",
+            "due_date": "2030-01-05",
+            "tasks": [
+              {
+                "title": "Draft Cover Letter",
+                "due_date": "2030-01-05",
+                "status": "not_started"
+              }
+            ],
+            "start_date": "2030-01-01",
+            "rationale": "This task is essential for the goal. It forms the foundation of the job application. It needs to be completed before the cover letter is reviewed and submitted. It is a critical milestone to ensure the application is ready for the job board. It has no dependencies and is a standalone task with a justified time allocation of 4 days."
+          },
+          {
+            "title": "Proofread and Edit Cover Letter",
+            "due_date": "2030-01-10",
+            "tasks": [
+              {
+                "title": "Proofread and Edit Cover Letter",
+                "due_date": "2030-01-10",
+                "status": "not_started"
+              }
+            ],
+            "start_date": "2030-01-05",
+            "rationale": "This task is necessary to ensure the cover letter is polished and ready for submission. It requires review and editing before the final submission. It has no dependencies and is a standalone task with a justified time allocation of 5 days. It overlaps with the draft task, allowing for a 1-day overlap to maintain the timeline."
+          }
+        ]
+      },
+      "accepted": true,
+      "milestone_count": 2,
+      "phase_days": [
+        5,
+        6
+      ],
+      "request_count": 1,
+      "elapsed_seconds": 20.165,
+      "raw_model_outputs": [
+        "{\n  \"milestones\": [\n    {\n      \"title\": \"Draft Cover Letter\",\n      \"start_date\": \"2030-01-01\",\n      \"due_date\": \"2030-01-05\",\n      \"rationale\": \"This task is essential for the goal. It forms the foundation of the job application. It needs to be completed before the cover letter is reviewed and submitted. It is a critical milestone to ensure the application is ready for the job board. It has no dependencies and is a standalone task with a justified time allocation of 4 days.\",\n      \"tasks\": [\n        {\n          \"title\": \"Draft Cover Letter\",\n          \"due_date\": \"2030-01-05\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Proofread and Edit Cover Letter\",\n      \"start_date\": \"2030-01-05\",\n      \"due_date\": \"2030-01-10\",\n      \"rationale\": \"This task is necessary to ensure the cover letter is polished and ready for submission. It requires review and editing before the final submission. It has no dependencies and is a standalone task with a justified time allocation of 5 days. It overlaps with the draft task, allowing for a 1-day overlap to maintain the timeline.\",\n      \"tasks\": [\n        {\n          \"title\": \"Proofread and Edit Cover Letter\",\n          \"due_date\": \"2030-01-10\"\n        }\n      ]\n    }\n  ]\n}"
+      ]
+    },
+    {
+      "goal": "Build a survey dashboard from an already cleaned dataset. Analysis is the largest task, then charts, quality checks and submission.",
+      "accepted": false,
+      "error_type": "ModelError",
+      "error_message": "Ollama timed out. Load the model, retry, or increase the timeout.",
+      "request_count": 2,
+      "elapsed_seconds": 174.023,
+      "raw_model_outputs": [
+        "{\n  \"milestones\": [\n    {\n      \"title\": \"Data Preparation and Cleaning\",\n      \"start_date\": \"2030-01-01\",\n      \"due_date\": \"2030-01-05\",\n      \"rationale\": \"This phase is critical for ensuring the dataset is ready for analysis. The cleaning phase is a necessary step to remove inconsistencies and prepare the data for the analysis phase. It is the first milestone and is dependent on the initial data preparation phase, which is a prerequisite for the analysis phase. This phase is also necessary to ensure the dataset is ready for the next steps, including charts and quality checks, which are part of the project timeline. It is a critical milestone and requires a buffer to account for potential delays in the data preparation phase. The duration is justified by the need to complete the data preparation before the analysis phase can begin. The task is independent and does not overlap with other milestones. It is a necessary milestone to ensure the dataset is ready for the analysis phase, which is the largest task in the project. This milestone is essential to maintain the project timeline and is a critical part of the project plan.\",\n      \"tasks\": [\n        {\n          \"title\": \"Data Cleaning\",\n          \"due_date\": \"2030-01-05\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Data Analysis\",\n      \"start_date\": \"2030-01-06\",\n      \"due_date\": \"2030-01-10\",\n      \"rationale\": \"This phase is the largest task in the project and is essential for building the survey dashboard. It involves analyzing the cleaned dataset to extract insights and identify patterns. This task is dependent on the data preparation phase, which is a prerequisite for the analysis phase. It is a critical milestone and requires a buffer to account for potential delays in the data preparation phase. The task is independent and does not overlap with other milestones. It is a necessary milestone to ensure the dataset is ready for the next steps, including charts and quality checks, which are part of the project timeline. This milestone is essential to maintain the project timeline and is a critical part of the project plan.\",\n      \"tasks\": [\n        {\n          \"title\": \"Data Analysis\",\n          \"due_date\": \"2030-01-10\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Chart Creation\",\n      \"start_date\": \"2030-01-11\",\n      \"due_date\": \"2030-01-15\",\n      \"rationale\": \"This phase is necessary to create the visual representation of the survey results. It involves creating charts and graphs to present the data in a clear and effective manner. This task is dependent on the data analysis phase, which is a prerequisite for the chart creation phase. It is a critical milestone and requires a buffer to account for potential delays in the data analysis phase. The task is independent and does not overlap with other milestones. It is a necessary milestone to ensure the survey results are presented in a clear and effective manner, which is essential for the project's success. This milestone is essential to maintain the project timeline and is a critical part of the project plan.\",\n      \"tasks\": [\n        {\n          \"title\": \"Chart Creation\",\n          \"due_date\": \"2030-01-15\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Quality Checks\",\n      \"start_date\": \"2030-01-16\",\n      \"due_date\": \"2030-01-20\",\n      \"rationale\": \"This phase is necessary to ensure the survey results are accurate and meet quality standards. It involves conducting quality checks to verify the accuracy of the data and the correctness of the charts. This task is dependent on the chart creation phase, which is a prerequisite for the quality checks phase. It is a critical milestone and requires a buffer to account for potential delays in the chart creation phase. The task is independent and does not overlap with other milestones. It is a necessary milestone to ensure the survey results are accurate and meet quality standards, which is essential for the project's success. This milestone is essential to maintain the project timeline and is a critical part of the project plan.\",\n      \"tasks\": [\n        {\n          \"title\": \"Quality Checks\",\n          \"due_date\": \"2030-01-20\"\n        }\n      ]\n    },\n    {\n      \"title\": \"Submission\",\n      \"start_date\": \"2030-01-21\",\n      \"due_date\": \"2030-01-25\",\n      \"rationale\": \"This phase is necessary to complete the survey dashboard and submit the final version. It involves submitting the final version of the dashboard to the project manager. This task is dependent on the chart creation and quality checks phases, which are prerequisites for the submission phase. It is a critical milestone and requires a buffer to account for potential delays in the chart creation and quality checks phases. The task is independent and does not overlap with other milestones. It is a necessary milestone to ensure the survey dashboard is submitted on time, which is essential for the project's success. This milestone is essential to maintain the project timeline and is a critical part of the project plan.\",\n      \"tasks\": [\n        {\n          \"title\": \"Submission\",\n          \"due_date\": \"2030-01-25\"\n        }\n      ]\n    }\n  ]\n}"
+      ]
+    }
+  ],
+  "limits": [
+    "Small synthetic smoke run, not proof of optimal schedules or general reliability.",
+    "Default qwen3:4b needs separate verification on the presentation machine.",
+    "An initial exploratory run was interrupted after a slow CPU start and two observed case results. Only this completed run is counted in this report."
+  ],
+  "e2e": {
+    "all_passed": false,
+    "error_type": "ModelError",
+    "error_message": "The model must request exactly one schedule tool. No unverified answer was displayed. Try again or use a tool-capable model."
+  },
+  "request_timeout_seconds": 90,
+  "max_correction_retries": 1,
+  "accepted_case_count": 1,
+  "qualitative_review": [
+    "The accepted cover-letter plan uses two overlapping phases of 5 and 6 inclusive calendar days. Its rationales incorrectly call those 4 and 5 days, and the allocation may be unnecessarily long for a simple application.",
+    "The group-project plan remained beyond the deadline after a model correction and was rejected. The dashboard case timed out. These are failures, not valid generated plans.",
+    "The SQLite/agent check was not completed: the small model failed the required tool-call protocol. No unverified agent answer was displayed.",
+    "Automated tests prove preservation of varied model-provided counts/ranges and migration behavior; this small-model run does not prove optimal planning or default-model reliability."
+  ]
+}

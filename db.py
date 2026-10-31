@@ -2,8 +2,8 @@
 
 Record contract documented in ``schemas.py``:
 
-* Project: id, goal, deadline (YYYY-MM-DD), created_at.
-* Milestone: id, project_id, title, due_date, position.
+* Project: id, goal, deadline (YYYY-MM-DD), optional start_date, created_at.
+* Milestone: id, project_id, title, optional start_date/rationale, due_date, position.
 * Task: id, project_id, milestone_id, title, due_date, status, position,
   estimated_minutes, completed_at.
 * FocusSession: id, project_id, task_id, started_at, ended_at,
@@ -40,7 +40,13 @@ from typing import Any
 from uuid import uuid4
 
 from schemas import TASK_STATUSES, FocusSession, Milestone, Project, Task
-from validation import calendar_day, prepare_milestones, required_text, utc_timestamp
+from validation import (
+    calendar_day,
+    planning_window,
+    prepare_milestones,
+    required_text,
+    utc_timestamp,
+)
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "local" / "pawgress.sqlite3"
 
@@ -99,6 +105,7 @@ class PawgressDB:
                 id INTEGER PRIMARY KEY,
                 goal TEXT NOT NULL CHECK (length(trim(goal)) > 0),
                 deadline TEXT NOT NULL,
+                start_date TEXT,
                 created_at TEXT NOT NULL
             )""",
             """CREATE TABLE IF NOT EXISTS milestones (
@@ -106,6 +113,8 @@ class PawgressDB:
                 project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
                 title TEXT NOT NULL CHECK (length(trim(title)) > 0),
                 due_date TEXT NOT NULL,
+                start_date TEXT,
+                rationale TEXT,
                 position INTEGER NOT NULL
             )""",
             """CREATE TABLE IF NOT EXISTS tasks (
@@ -135,15 +144,35 @@ class PawgressDB:
         with self.transaction():
             for statement in statements:
                 self.connection.execute(statement)
+            # Nullable additions preserve existing workspaces without inventing
+            # start dates or timing explanations for older plans.
+            for table, additions in {
+                "projects": ("start_date",),
+                "milestones": ("start_date", "rationale"),
+            }.items():
+                columns = {
+                    row["name"] for row in self.connection.execute(f"PRAGMA table_info({table})")
+                }
+                for column in additions:
+                    if column not in columns:
+                        self.connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
-    def create_project(self, goal: str, deadline: str | date) -> int:
+    def create_project(
+        self, goal: str, deadline: str | date, *, start_date: str | date | None = None
+    ) -> int:
         """Save a project shell; call save_plan after the user approves a draft."""
         goal = required_text(goal, "goal")
         deadline_text = calendar_day(deadline, "deadline").isoformat()
+        _, start = planning_window(deadline_text, start_date)
         with self.transaction():
             cursor = self.connection.execute(
-                "INSERT INTO projects (goal, deadline, created_at) VALUES (?, ?, ?)",
-                (goal, deadline_text, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+                "INSERT INTO projects (goal, deadline, start_date, created_at) VALUES (?, ?, ?, ?)",
+                (
+                    goal,
+                    deadline_text,
+                    start.isoformat() if start else None,
+                    datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                ),
             )
         return int(cursor.lastrowid)
 
@@ -159,7 +188,18 @@ class PawgressDB:
         if project is None:
             raise KeyError(f"project {project_id} does not exist")
         prepared = prepare_milestones(
-            milestones, project["deadline"], start_date=None if allow_past_dates else date.today()
+            milestones,
+            project["deadline"],
+            start_date=(
+                project.get("start_date")
+                if allow_past_dates
+                else max(
+                    date.today(),
+                    calendar_day(project["start_date"], "Project start date")
+                    if project.get("start_date")
+                    else date.today(),
+                )
+            ),
         )
         with self.transaction():
             already_saved = self.connection.execute(
@@ -176,6 +216,7 @@ class PawgressDB:
         milestones: Sequence[Any],
         *,
         allow_past_dates: bool = False,
+        start_date: str | date | None = None,
     ) -> int:
         """Create project and approved plan in a single transaction.
 
@@ -183,13 +224,18 @@ class PawgressDB:
         """
         goal = required_text(goal, "goal")
         deadline_text = calendar_day(deadline, "deadline").isoformat()
-        prepared = prepare_milestones(
-            milestones, deadline_text, start_date=None if allow_past_dates else date.today()
-        )
+        _, start = planning_window(deadline_text, start_date)
+        lower_bound = start if allow_past_dates else max(date.today(), start or date.today())
+        prepared = prepare_milestones(milestones, deadline_text, start_date=lower_bound)
         with self.transaction():
             cursor = self.connection.execute(
-                "INSERT INTO projects (goal, deadline, created_at) VALUES (?, ?, ?)",
-                (goal, deadline_text, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+                "INSERT INTO projects (goal, deadline, start_date, created_at) VALUES (?, ?, ?, ?)",
+                (
+                    goal,
+                    deadline_text,
+                    start.isoformat() if start else None,
+                    datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                ),
             )
             project_id = int(cursor.lastrowid)
             self._insert_plan(project_id, prepared)
@@ -202,8 +248,15 @@ class PawgressDB:
         task_ids: list[int] = []
         for milestone_position, milestone in enumerate(milestones):
             cursor = self.connection.execute(
-                "INSERT INTO milestones (project_id, title, due_date, position) VALUES (?, ?, ?, ?)",
-                (project_id, milestone["title"], milestone["due_date"], milestone_position),
+                "INSERT INTO milestones (project_id, title, due_date, start_date, rationale, position) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    project_id,
+                    milestone["title"],
+                    milestone["due_date"],
+                    milestone.get("start_date"),
+                    milestone.get("rationale"),
+                    milestone_position,
+                ),
             )
             milestone_id = int(cursor.lastrowid)
             milestone_ids.append(milestone_id)

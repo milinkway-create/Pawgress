@@ -8,14 +8,14 @@ Pawgress helps a student turn a vague goal into reviewable tasks, see what is bl
 |---|---|---|
 | Interactive prototype | `streamlit run app.py`: goal → AI draft → review/edit → explicit save → task updates → grounded chat | Requires local Ollama; the labelled example path is not an AI demonstration |
 | Core AI pipeline | `planner.py` requests schema-constrained JSON; semantic validation checks dates before preview/save. `agent.py` performs model-requested read-only tool use against saved data | No fine-tuning; rule-based progress is explained by an LLM, not predicted by it |
-| AI depth | Goal-specific system prompt, date schema patterns, temperature 0, separate thinking disabled for planning, user approval, restricted tool arguments, bounded conversation context, explicit next-task grounding | Prompt/schema engineering; semantic feasibility still needs human review |
+| AI depth | Goal-specific variable-count/time-allocation prompt, per-phase timing rationale, model-only correction, date schema patterns, temperature 0, separate thinking disabled for planning, user approval, restricted tool arguments, bounded conversation context, explicit next-task grounding | Prompt/schema engineering; semantic feasibility still needs human review |
 | Evaluation | `evaluation/run.py` records a naive completion baseline vs progress rules, and an optional plain-prompt vs production-planner comparison using the same model and synthetic inputs | Small preliminary set; no claims of generalization or statistical significance |
 | Product thinking | Local inference, explicit save, visible tool evidence and timing, retry after outage, persistent timer/chat, duplicate-action receipts | Single trusted local workspace; not a hosted multiuser product |
 
 ## Five-minute live demonstration
 
 1. Before class: install dependencies, start Ollama, pull `qwen3:4b`, check the model in Settings, and run the benchmark on the presentation machine. Warm the model with a test question and disclose that latency is warmed.
-2. Enter a new goal chosen by the audience and a future deadline. Choose **Generate plan**. Show that the draft contains goal-specific tasks. Review the dates and confirm approval before **Save plan**.
+2. Enter a new goal chosen by the audience and a project start/deadline window. Explain that the model selects the phase count and unequal ranges; review the calendar-day counts and rationale. Choose **Generate plan**. Show that the draft contains goal-specific tasks. Review the dates and confirm approval before **Save plan**.
 3. Mark one task **Blocked**. Show the progress reason. Ask **Am I on track?** and expand **How this answer was checked** to show the selected project, real schedule tool result, model and elapsed time.
 4. Ask a follow-up about that task. Recent messages provide context; the tool checks current saved facts again. Complete the task and repeat the question to show the new state.
 5. Start/end a focus session, refresh the app, and show persistence. Ending a session records elapsed time and does not complete the task. Rewards are claimed once per task even after reopening.

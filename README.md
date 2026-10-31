@@ -2,7 +2,9 @@
 
 Pawgress is a local project companion: turn a goal into an AI plan, review it before saving, track tasks and focus time, and ask a read-only agent about current progress. A dog companion earns persistent rewards from confirmed task completion.
 
-**Flow:** goal + deadline → model-generated draft → review/approve → SQLite → task updates → grounded project chat. The labelled example mode works without a model and is never presented as live AI.
+**Flow:** goal + project start/deadline → AI-selected milestone count and time allocation → model-generated draft → review/approve → SQLite → task updates → grounded project chat. The labelled example mode works without a model and is never presented as live AI.
+
+The AI chooses phase counts, start/end dates, task counts and timing explanations from the actual work and available period. Python does not split days equally or prescribe three stages. Review each phase's dates, calendar-day count and rationale before saving. If dates conflict, the model gets one correction attempt; no fallback schedule is calculated.
 
 ## Run
 

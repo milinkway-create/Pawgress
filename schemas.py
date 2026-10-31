@@ -15,6 +15,7 @@ class Project(TypedDict):
     id: int
     goal: str
     deadline: str
+    start_date: str | None
     created_at: str
 
 
@@ -23,6 +24,8 @@ class Milestone(TypedDict):
     project_id: int
     title: str
     due_date: str
+    start_date: str | None
+    rationale: str | None
     position: int
 
 

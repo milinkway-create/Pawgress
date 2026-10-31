@@ -13,7 +13,9 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 
 ## Verification
 
-- 70 tests plus 10 unittest subtests passed on Python 3.12.
+The current adaptive-planning smoke accepted 1/3 small-model plans and exposed remaining model/date/reasoning limitations and a tool-call failure. See [the measured report](../evaluation/REPORT.md); the earlier cleanup run below is a separate historical measurement.
+
+- Current scheduling revision: 84 tests plus 10 unittest subtests passed on Python 3.12, including variable phase counts, unequal/overlapping durations, model-only corrections, legacy migration and UI persistence. The earlier cleanup smoke below is historical.
 - Ruff lint and formatting checks passed.
 - Local HTTP-server tests exercise the real shared transport.
 - Live cleanup smoke: Qwen3:0.6b, 1/1 engineered plan accepted vs 0/1 baseline; all three agent tool scenarios succeeded; all five real SQLite checks passed.
@@ -45,6 +47,7 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 | [evaluation/REPORT.md](../evaluation/REPORT.md) | Measured results, sample sizes, qualitative failures and reproduction. |
 | [evaluation/__init__.py](../evaluation/__init__.py) | Package marker for the single evaluation entry point. |
 | [evaluation/e2e.py](../evaluation/e2e.py) | Internal helper reusing the current run's accepted plan/client; no duplicate CLI. |
+| [evaluation/results/adaptive-scheduling-smoke.json](../evaluation/results/adaptive-scheduling-smoke.json) | Current AI-scheduling live smoke; model-selected ranges/reasons and limitations. |
 | [evaluation/results/cleanup-smoke.json](../evaluation/results/cleanup-smoke.json) | Current cleanup smoke evidence; JSON parsed. |
 | [evaluation/results/legacy-browser-verification.json](../evaluation/results/legacy-browser-verification.json) | Historical synthetic measured evidence; preserved without editing the recorded outputs. |
 | [evaluation/results/legacy-model-verification.json](../evaluation/results/legacy-model-verification.json) | Historical synthetic measured evidence; preserved without editing the recorded outputs. |
@@ -66,6 +69,7 @@ Reviewed the repository source, configuration, documentation, synthetic fixtures
 | [scripts/start_model.sh](../scripts/start_model.sh) | Only model launcher; installed Ollama or ignored local runtime. |
 | [tests/__init__.py](../tests/__init__.py) | Ensures local test helpers import consistently. |
 | [tests/helpers.py](../tests/helpers.py) | Shared Streamlit test utilities replacing duplicates. |
+| [tests/test_ai_scheduling.py](../tests/test_ai_scheduling.py) | AI-selected counts/date ranges, correction bounds, old database/receipt preservation and UI review/save. |
 | [tests/test_agent.py](../tests/test_agent.py) | Agent protocol/history/next-task/synthetic disclosure checks; moved into root suite. |
 | [tests/test_app.py](../tests/test_app.py) | Interactive Streamlit journey and model-outage/retry checks. |
 | [tests/test_model_client.py](../tests/test_model_client.py) | Actual HTTP requests to a local test server; response, host and error contracts. |
