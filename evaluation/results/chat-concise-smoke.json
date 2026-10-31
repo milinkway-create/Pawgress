@@ -1,0 +1,51 @@
+{
+  "recorded_at_utc": "2026-10-31T05:19:46.457954+00:00",
+  "model": "qwen3:0.6b",
+  "num_thread": 4,
+  "cpu_repacking": false,
+  "cases": [
+    {
+      "mode": "context",
+      "message": "what is my next step",
+      "accepted": true,
+      "answer": "- **Am I on track?**  \n  Check the status of the campaign brief (blocked, not started, or not yet).  \n\n- **Next step:**  \n  Focus on the campaign brief, as it's the main task. If it's blocked, start writing it now.",
+      "first_token_seconds": 4.251,
+      "model_requests": 1,
+      "tool_ok": true,
+      "truncated": false,
+      "metrics": {
+        "done_reason": "stop",
+        "load_duration": 1588510604,
+        "total_duration": 8745347526,
+        "eval_count": 59,
+        "eval_duration": 4499423000,
+        "prompt_eval_count": 665
+      },
+      "elapsed_seconds": 8.747,
+      "project_unchanged": true,
+      "streamed_chunks": 58
+    }
+  ],
+  "limits": [
+    "Synthetic project in real temporary SQLite; not a laptop or default qwen3:4b benchmark.",
+    "Single warm run per case; order/prompt-cache effects remain. Cold loading is excluded from case times.",
+    "Human review required: reaching the model and passing protocol checks do not establish understanding."
+  ],
+  "runtime": {
+    "version": "0.40.13"
+  },
+  "warmup": {
+    "already_loaded": false,
+    "elapsed_seconds": 1.827
+  },
+  "format_review": {
+    "whitespace_word_count": 38,
+    "markdown_bullets": 2,
+    "blank_line_blocks": 2
+  },
+  "review": {
+    "style": "Short reply with two Markdown bullets; no truncation. One case is not a format-adherence rate.",
+    "semantic_limit": "Still reused an older status question heading and gave vague advice about the blocked task. Do not claim comprehension or grounding correctness.",
+    "environment_limit": "Qwen3:0.6b CPU, not the default Qwen3:4b or user hardware; no controlled speed comparison."
+  }
+}

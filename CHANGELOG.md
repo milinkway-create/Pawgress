@@ -1,5 +1,14 @@
 # Changelog
 
+## Concise chat replies — 2026-10-30
+
+- Simplify the chat prompt: direct answers, usually 50–100 words, under 120 words, at most 2–3 short sections/paragraphs and preferably 3–5 brief bullets. Avoid long introductions, repetition and recap.
+- For next-step questions, request one unfinished task and one small first action rather than asking the user to decide their next step.
+- Remove long copied-answer examples while retaining language, saved-fact and read-only instructions. Keep warm tone brief and list-oriented.
+- Preserve streaming, output headroom and labeled partial-answer recovery; bump Settings version to 2026.10.31.3.
+
+Validation: 128 tests plus 10 unittest subtests passed; Ruff lint/format and diff checks passed. One live small-model reply used 38 words in two bullet points without truncation; this checks style only, with remaining semantic limitations documented in the evaluation report.
+
 ## Chat output-limit recovery — 2026-10-30
 
 - Fix the 384-token chat cap discarding all generated text on `done_reason=length`; raise chat headroom to 768 while retaining concise prompting, streaming and disabled thinking.
