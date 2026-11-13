@@ -10,7 +10,7 @@ import pytest
 from agent import AgentError, ask_project_agent, fixture_schedule_reader
 from db import PawgressDB
 from model_client import OllamaClient
-from tests.helpers import button, run_app
+from tests.helpers import button, navigate, run_app
 from ui_backend import Workspace
 
 
@@ -199,6 +199,7 @@ def test_delete_cascades_metadata_receipts_and_timer_without_affecting_other_pro
 def test_streamlit_edit_deadline_and_delete_project(saved_workspace):
     ws, pid = saved_workspace
     app = run_app()
+    navigate(app, "Project Settings")
     later = date.today() + timedelta(days=25)
     app.date_input(key=f"edit_deadline_{pid}").set_value(later)
     button(app, "Save project changes").click().run()
@@ -277,7 +278,7 @@ def test_existing_project_editor_changes_content_dates_and_survives_restart(save
     app = run_app()
     button(app, "Edit selected project").click().run()
     assert not app.exception
-    assert app.radio(key="navigation").value == "Edit project"
+    assert app.radio(key="navigation").value == "Project Settings"
     app.text_input(key=f"edit_title_{pid}").set_value("Revised campaign")
     app.text_area(key=f"edit_goal_{pid}").set_value("Launch the revised campaign with no meetings")
     app.text_input(key=f"edit_phase_title_{pid}_{phase['id']}").set_value("Prepare campaign")
@@ -299,6 +300,7 @@ def test_existing_project_editor_changes_content_dates_and_survives_restart(save
     assert ws.companion(pid) == rewards
     assert ws.schedule_reader(str(pid))["project_goal"] == saved["project"]["goal"]
     reloaded = run_app()
+    navigate(reloaded, "Project Settings")
     assert reloaded.text_input(key=f"edit_title_{pid}").value == "Revised campaign"
 
 

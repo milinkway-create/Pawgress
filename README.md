@@ -1,16 +1,6 @@
 # Pawgress
 
-Pawgress is a local project companion: turn a goal into an AI plan, review it before saving, track tasks and focus time, and ask a read-only agent about current progress. A dog companion earns persistent rewards from confirmed task completion.
-
-**Flow:** goal + project start/deadline → AI-selected milestone count and time allocation → model-generated draft → review/approve → SQLite → task updates → grounded project chat. The labelled example mode works without a model and is never presented as live AI.
-
-The AI chooses phase counts, start/end dates, task counts and timing explanations from the actual work and available period. Python does not split days equally or prescribe three stages. Review each phase's dates, calendar-day count and rationale before saving. If dates conflict, the model gets one correction attempt; no fallback schedule is calculated.
-
-Planning uses a concise streamed response. The model chooses project-day ranges, which the app converts exactly to calendar dates. Cold model loading is a separate step; the loaded model is kept available for 15 minutes. There is no fixed stage count or equal-day allocation.
-
-Choose milestone detail before generating: **Auto**, **Low (3–5)**, **Medium (5–9)**, **High (10+)**, or **As many as useful**. The AI chooses the actual breakdown and dates within that preference. More detail can take longer; detailed plans receive more response space.
-
-Chat accepts everyday English/Chinese messages and shows only a validated final answer after reading fresh saved-project context. Raw model chunks, thinking and drafting notes are not streamed into the chat. Choose a saved project and click **Edit selected project** to edit its name, goal, start/deadline and existing milestone/task details, or confirm deletion. Edits preserve completion and focus history; chat itself does not change saved records.
+Pawgress is a local AI project companion. Turn a goal into a reviewed plan, work through tasks with a focus timer, and build a home with a dog or cat.
 
 ## Run
 
@@ -18,39 +8,54 @@ Python 3.11+ is required. From the repository root:
 
 ```bash
 python -m pip install -r requirements.txt
+ollama pull qwen3:4b
+# Start the Ollama application, or run ollama serve if it is not already running.
 python -m streamlit run app.py
 ```
 
-For AI planning/chat, install [Ollama](https://ollama.com/download), start it, and run `ollama pull qwen3:4b`. Check the connection in Settings. Installation, Windows instructions, environment variables and troubleshooting have one home: [setup guide](docs/setup.md).
+Open the Streamlit URL. In Project Settings → Workspace preferences and model connection, check the connection and optionally preload the model. For installation and environment variables, see [setup](docs/setup.md). Merging a PR does not update an already-running copy: update your checkout and restart Streamlit.
 
-## Test and evaluate
+## Workflow
+
+1. **Welcome:** Create New Project, Active Projects, or Archived Projects.
+2. **Create:** enter a goal, start/deadline and milestone detail; choose a dog/cat and a custom or curated random name. Generate, review, and explicitly approve the plan. The labelled example remains available without AI.
+3. **Overview:** read-only progress, current milestone, recent updates, upcoming/overdue tasks and focus history.
+4. **Timeline & Focus:** start/pause/resume/end a task timer; explicitly choose whether to update its status afterward. Filter/sort tasks, confirm bulk changes, or complete all tasks in a milestone.
+5. **Pet's House:** first-time task completion earns one treat point. Feed or purchase toy, house and decoration upgrades. Achievements and purchases persist per project.
+6. **Project Settings:** edit project details, add/edit/move/delete tasks and milestones, or preview an AI date-replanning proposal before applying it.
+7. **Completion:** view the pet celebration, task/milestone totals, recorded focus time and completion dates; explicitly archive the project. Archived projects preserve records and are read-only in the interface.
+
+The side assistant remains available in all four sections. On narrow screens it stacks below the main content in an expandable panel. Archived conversations can be read but not extended.
+
+## Scheduling and data
+
+The model chooses milestone count, tasks and unequal or justified overlapping day ranges. Python converts day numbers to calendar dates and validates consistency; it never equalizes durations or invents a fallback schedule. Inclusive calendar days are used. Milestone detail: Auto, Low (3–5), Medium (5–9), High (10+), As many as useful. More detail can take longer.
+
+SQLite remains the single source for projects, milestones, tasks and focus sessions. Project pets, archive state, rewards, priorities and paused timers use the existing `pawgress_ui_state` metadata table. Existing records are preserved, and legacy projects receive a saved dog companion from their existing preferences. No reset or database replacement is required.
+
+Chat receives fresh tasks, milestones and recorded focus sessions. It is read-only and displays validated final answers. Supplying correct context does not guarantee model accuracy; repeated-history answers receive one history-free retry. The final-output filter does not prove factual correctness.
+
+## Test
 
 ```bash
 python -m pip install -r requirements-dev.txt
+python -m ruff check .
+python -m ruff format --check .
 python -m pytest tests -q
-python -m evaluation.run
-# With Ollama running: baseline comparison, agent scenarios and real SQLite check.
+# Optional live-model evaluation (historical agent/tool cases are a separate mode):
 python -m evaluation.run --live --model qwen3:4b
 ```
 
-The live command saves a new report under `evaluation/results/` and includes the generated-plan → real SQLite → agent check. Small-model measurements and their factual-quality limitations are in [evaluation/REPORT.md](evaluation/REPORT.md). Passing code tests or JSON validation does not establish AI answer quality.
+Tests cover migration/persistence, actual SQLite transactions, pause accounting, post-focus updates, record editing, bulk isolation, archive guards, pet rewards and Streamlit journeys. Model calls in automated UI tests are explicitly stubbed. They are not live-model accuracy or latency benchmarks. Earlier measurements remain labelled in [evaluation/REPORT.md](evaluation/REPORT.md).
 
-## Find your way
+## Architecture and limits
 
-| File or guide | Responsibility |
-| --- | --- |
-| `app.py` | Streamlit views and interaction |
-| `ui_backend.py` | Workspace orchestration, receipts, rewards, focus and chat persistence |
-| `planner.py` / `agent.py` | Structured planning / read-only schedule explanation |
-| `model_client.py` | The shared Ollama HTTP transport |
-| `validation.py` / `schemas.py` | Shared input rules / record and status types |
-| `db.py` / `progress.py` | SQLite records / explainable progress rules |
-| [Integration](docs/integration.md) | Module connections, data contracts and transaction ownership |
-| [Week 9 demo](docs/week9-demo.md) | Rubric evidence and live presentation sequence |
-| [Changelog](CHANGELOG.md) | Changes and known limitations |
-| [File audit](docs/file-audit.md) | File-by-file cleanup decisions and retained evidence |
-| [Asset provenance](assets/README.md) | Source artwork and optimized delivery files |
+- `app.py`: views and interaction; `ui_backend.py`: workspace lifecycle, rewards, timers and persistence orchestration.
+- `planner.py` / `agent.py`: AI scheduling, date-replanning and read-only chat.
+- `db.py` / `progress.py`: canonical SQLite records and deterministic progress rules.
+- `model_client.py`: shared Ollama transport; `validation.py` / `schemas.py`: common rules and record types.
+- [Detailed explanation](DETAILED_EXPLANATION.md): workflow rules, safe editing and acceptance checks.
 
-Original module contributions remain credited: Minyun Wang — storage and progress; Qi — UI, adapter and visuals; Yuri — schedule agent; team — planning. Refactors connect these modules without adding a second database or a second progress calculator.
+This is a trusted local workspace, with no authentication, user assignment, public hosting, collaborative conflict resolution or cross-device sync. A remote deployment needs a server-accessible model endpoint and durable storage. Task dependencies, budget feasibility and user availability are not fully enforced by scheduling validators. AI replanning changes dates only and requires review. Pet animations are lightweight state changes/CSS; cat artwork is an inline vector illustration, not a new generative image asset.
 
-This is a trusted local workspace: each clone has its own SQLite data. It has no account separation, public hosting or cross-device synchronization. Chat cannot change tasks or dates. Local data/model downloads are ignored by Git.
+Original contributions remain credited: Minyun Wang — storage and progress; Qi — UI, adapter and visuals; Yuri — schedule agent; team — planning.

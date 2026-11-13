@@ -340,7 +340,9 @@ class PawgressDB:
                         ],
                     }
                 )
-            clean = prepare_milestones(edited, deadline, start_date=start, reset_status=True)
+            clean = prepare_milestones(
+                edited, deadline, start_date=start, reset_status=True, allow_empty=True
+            )
             self.connection.execute(
                 "UPDATE projects SET goal = ?, deadline = ?, start_date = ? WHERE id = ?",
                 (goal, deadline, start.isoformat() if start else None, project_id),

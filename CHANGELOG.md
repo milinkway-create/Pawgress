@@ -1,5 +1,21 @@
 # Changelog
 
+## Project companion workflow — 2026-11-13
+
+- Add Welcome routes for new, active and archived projects; four project sections with persistent expandable side chat and a read-only Overview.
+- Save a dog/cat companion and curated random/custom name per project; preserve and migrate existing local records without resetting SQLite.
+- Move timer to Timeline & Focus, add pause/resume with active-time accounting, and require an explicit post-session task-status choice.
+- Add task filters/sorting, confirmed bulk status changes, and milestone completion implemented through its constituent tasks.
+- Add milestone/task creation, editing, moving and confirmed deletion in Project Settings, with rollback on invalid dates and active-session deletion guards.
+- Add reviewed AI date-replanning proposals, retaining completed work/IDs/history and rejecting stale previews before atomic apply.
+- Add project-specific feeding, unlock explanations, toy/house/decoration upgrades, lightweight cat/dog reactions and persisted reward safeguards.
+- Add a dedicated completion summary and confirmed archive; archived records and conversations are preserved and read-only in the UI.
+- Include fresh milestones/focus records in chat context, clarify unknown actual time and relative dates, and retry repeated historical answers once without history. Live-model correctness remains unproven.
+- Reduce per-second rendering to the clock and use task form callbacks within a fragment instead of a full-page rerun for individual status updates.
+- Update README and DETAILED_EXPLANATION with workflow, reward rules, migration, replanning, archive semantics and remaining limitations.
+
+Validation: 147 tests plus 10 unittest subtests passed on Python 3.12; Ruff lint and formatting checks passed. Automated model/UI tests use explicit stubs and temporary SQLite databases. Browser preview access was unavailable from this environment; visual verification and live Qwen3:4b retesting remain manual release checks. No accuracy or latency improvement figure is claimed.
+
 ## Final-answer-only chat
 
 - Request a schema-constrained `{ "answer": "..." }` reply and explicitly exclude reasoning/drafting notes. Keep `think=False`.

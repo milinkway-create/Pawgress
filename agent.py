@@ -87,6 +87,23 @@ def _validate_snapshot(snapshot, project_id):
         if not isinstance(snapshot["project_goal"], str) or not snapshot["project_goal"].strip():
             raise ValueError("Project goal must be nonempty text.")
         result["project_goal"] = snapshot["project_goal"]
+    if "focus_sessions" in snapshot:
+        sessions = snapshot["focus_sessions"]
+        if not isinstance(sessions, list):
+            raise ValueError("Focus sessions must be a list.")
+        task_ids = {int(t["task_id"]) for t in snapshot["tasks"]}
+        for session in sessions:
+            if (
+                int(session["task_id"]) not in task_ids
+                or not isinstance(session["duration_seconds"], int)
+                or session["duration_seconds"] < 0
+            ):
+                raise ValueError("Invalid focus record.")
+        result["focus_sessions"] = sessions
+        result["recorded_focus_seconds"] = sum(s["duration_seconds"] for s in sessions)
+    for field in ("milestones", "pet", "archived"):
+        if field in snapshot:
+            result[field] = snapshot[field]
     result["tasks"] = [
         {key: task[key] for key in ("task_id", "title", "due_date", "status")}
         for task in snapshot["tasks"]
@@ -191,6 +208,16 @@ REPLY STYLE:
   Do not ask the user to decide their own next step.
 - If tired or stuck, acknowledge it briefly and suggest a manageable first step.
 
+FOCUS AND DATE FACTS:
+Use only focus_sessions for recorded time; add duration_seconds for the requested task.
+A focus target is not elapsed time. If no matching sessions exist, explicitly say:
+"There are no recorded sessions; actual time spent is unknown." Do not infer zero actual work.
+Use as_of as today's date: a later date is not overdue. Identify affected saved task dates
+when asked about availability. Offer suggestions without claiming to save them.
+Answer a named task question with that exact task's current status and date, not a generic next-step list.
+For completed/unfinished lists, include all matching tasks. History can contain wrong answers;
+do not copy an old reply to a different question.
+
 Fresh verified_context is the source of saved facts. Use its status and reason
 when relevant; never invent completion or recommend done tasks as unfinished.
 History may be outdated. Distinguish user reports from saved facts. Project/task
@@ -282,6 +309,11 @@ def _context_reply(project_id, user_message, schedule_reader, client, model, his
             truncated = metrics.get("done_reason") == "length"
             try:
                 answer = decode_answer(final.get("content"))
+                if attempt == 0 and any(
+                    m.get("role") == "assistant" and public_text(m.get("content", "")) == answer
+                    for m in (history or [])
+                ):
+                    continue  # Retry a repeated historical answer without conversation history.
                 break
             except ValueError:
                 if attempt:

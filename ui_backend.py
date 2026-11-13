@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from datetime import date, datetime, timezone
 from pathlib import Path
+from secrets import choice
 from threading import RLock
 from typing import Any
 from uuid import uuid4
@@ -26,6 +27,14 @@ from public_reply import public_text
 from validation import calendar_day, required_text, utc_timestamp
 
 _UI_LOCK = RLock()
+SAFE_PET_NAMES = ("Mochi", "Coco", "Maple", "Pip", "Sunny", "Peanut", "Olive", "Biscuit")
+PET_SHOP = {"toy": 2, "house": 3, "decoration": 1}
+
+
+def random_pet_name():
+    return choice(SAFE_PET_NAMES)
+
+
 _DEFAULT_SETTINGS = {
     "pet_name": "Mochi",
     "companion_tone": "supportive",
@@ -59,6 +68,15 @@ class Workspace:
                 "CREATE TABLE IF NOT EXISTS pawgress_ui_state "
                 "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
             )
+            settings = {**_DEFAULT_SETTINGS, **self._get(db, "settings", {})}
+            for row in db.connection.execute("SELECT id FROM projects"):
+                key = f"project:{row['id']}:pet"
+                if self._get(db, key) is None:
+                    self._put(
+                        db,
+                        key,
+                        {"type": "dog", "name": settings["pet_name"], "room": settings["room"]},
+                    )
         return db
 
     @contextmanager
@@ -99,6 +117,9 @@ class Workspace:
                 project["plan_source"] = self._get(
                     db, f"project:{project['id']}:source", "imported"
                 )
+                project["archived"] = bool(
+                    self._get(db, f"project:{project['id']}:archived", False)
+                )
             return projects
 
     def snapshot(self, project_id: int) -> dict[str, Any]:
@@ -112,6 +133,12 @@ class Workspace:
             snapshot["project"]["milestone_detail"] = self._get(
                 db, f"project:{project_id}:milestone_detail", "auto"
             )
+            snapshot["project"]["archived"] = bool(
+                self._get(db, f"project:{project_id}:archived", False)
+            )
+            snapshot["pet"] = self._pet(db, project_id)
+            snapshot["task_updates"] = self._get(db, f"project:{project_id}:task_updates", {})
+            snapshot["priorities"] = self._get(db, f"project:{project_id}:priorities", {})
             return snapshot
 
     def assessment(self, project_id: int, as_of: date | str | None = None) -> dict[str, Any]:
@@ -128,8 +155,13 @@ class Workspace:
         source: str = "ai",
         start_date: date | str | None = None,
         milestone_detail: str = "auto",
+        pet_type: str = "dog",
+        pet_name: str | None = None,
     ) -> int:
         milestone_preference(milestone_detail)
+        if pet_type not in {"dog", "cat"}:
+            raise ValueError("Choose a dog or cat companion.")
+        pet_name = required_text(pet_name or self.settings()["pet_name"], "Pet name")
         deadline = calendar_day(deadline, "deadline").isoformat()
         start_text = (
             calendar_day(start_date, "Project start date").isoformat()
@@ -149,6 +181,8 @@ class Workspace:
                     "plan": clean,
                     "title": title.strip(),
                     "source": source,
+                    "pet_type": pet_type,
+                    "pet_name": pet_name,
                     **({"start_date": start_text} if start_text is not None else {}),
                     **(
                         {"milestone_detail": milestone_detail} if milestone_detail != "auto" else {}
@@ -173,6 +207,11 @@ class Workspace:
             )
             if title.strip():
                 self._put(db, f"project:{project_id}:title", title.strip())
+            self._put(
+                db,
+                f"project:{project_id}:pet",
+                {"type": pet_type, "name": pet_name, "room": "Inside"},
+            )
             self._put(db, f"project:{project_id}:source", source)
             if milestone_detail != "auto":
                 self._put(db, f"project:{project_id}:milestone_detail", milestone_detail)
@@ -185,13 +224,19 @@ class Workspace:
         if title is not None:
             title = required_text(title, "Project name")
         with self._write() as db:
+            self._ensure_open(db, project_id)
+            before = {t["id"]: t for t in db.list_tasks(project_id)}
             project = db.update_project(project_id, **changes)
+            changed = [t["id"] for t in db.list_tasks(project_id) if t != before[t["id"]]]
+            if changed:
+                self._touch_tasks(db, project_id, changed)
             if title is not None:
                 self._put(db, f"project:{project_id}:title", title)
             return project
 
     def update_project_dates(self, project_id, deadline, *, milestone_dates=None, task_dates=None):
         with self._write() as db:
+            self._ensure_open(db, project_id)
             return db.update_project_dates(
                 project_id, deadline, milestone_dates=milestone_dates, task_dates=task_dates
             )
@@ -217,8 +262,11 @@ class Workspace:
 
     def update_task(self, project_id: int, task_id: int, status: str) -> dict[str, Any]:
         with self._write() as db:
+            self._ensure_open(db, project_id)
             updated = db.update_task_status(project_id, task_id, status)
+            self._touch_tasks(db, project_id, [task_id])
             self._claim_rewards(db, project_id)
+            self._sync_completion(db, project_id)
             return updated
 
     def settings(self) -> dict[str, Any]:
@@ -314,6 +362,7 @@ class Workspace:
     ) -> dict[str, Any]:
         started = _utc(now).isoformat()
         with self._write() as db:
+            self._ensure_open(db, project_id)
             active = self._get(db, "active_focus")
             if active:
                 if active["project_id"] == project_id and active["task_id"] == task_id:
@@ -329,6 +378,9 @@ class Workspace:
                 "project_id": project_id,
                 "task_id": task_id,
                 "started_at": started,
+                "running_since": started,
+                "elapsed_seconds": 0,
+                "paused": False,
             }
             self._put(db, "active_focus", active)
             return active
@@ -357,11 +409,17 @@ class Workspace:
                 (active["project_id"], active["task_id"], active["started_at"]),
             ).fetchone()
             if row is None:
+                if self.focus_elapsed(active, ended) < 1:
+                    raise ValueError("Record at least one second of active focus before saving.")
                 session_id = db.record_focus_session(
                     active["project_id"],
                     active["task_id"],
                     active["started_at"],
                     ended,
+                )
+                db.connection.execute(
+                    "UPDATE focus_sessions SET duration_seconds = ? WHERE id = ?",
+                    (int(self.focus_elapsed(active, ended)), session_id),
                 )
                 row = db.connection.execute(
                     "SELECT * FROM focus_sessions WHERE id = ?", (session_id,)
@@ -406,10 +464,24 @@ class Workspace:
 
     def companion(self, project_id: int) -> dict[str, Any]:
         with self._write() as db:
+            if self._get(db, f"project:{project_id}:archived", False):
+                return self._get(
+                    db,
+                    f"project:{project_id}:companion",
+                    {
+                        "earned_tasks": [],
+                        "earned_milestones": [],
+                        "treats": 0,
+                        "stage": 0,
+                        "bed": False,
+                        "ball": False,
+                    },
+                )
             return self._claim_rewards(db, project_id)
 
     def feed_pet(self, project_id: int) -> dict[str, Any]:
         with self._write() as db:
+            self._ensure_open(db, project_id)
             reward = self._claim_rewards(db, project_id)
             if reward["treats"] < 1:
                 raise ValueError("Complete a task to earn a treat for your companion.")
@@ -440,6 +512,13 @@ class Workspace:
             "status": assessment["status"],
             "reason": assessment["reason"],
             "data_source": "team_database",
+            "milestones": snapshot["milestones"],
+            "focus_sessions": snapshot["focus_sessions"],
+            "recorded_focus_seconds": sum(
+                s["duration_seconds"] for s in snapshot["focus_sessions"]
+            ),
+            "pet": snapshot["pet"],
+            "archived": snapshot["project"]["archived"],
             "tasks": [
                 {
                     "task_id": str(task["id"]),
@@ -450,3 +529,341 @@ class Workspace:
                 for task in snapshot["tasks"]
             ],
         }
+
+    @staticmethod
+    def _ensure_open(db, project_id):
+        Workspace._project(db, project_id)
+        if Workspace._get(db, f"project:{project_id}:archived", False):
+            raise ValueError("Archived projects are read-only.")
+
+    @staticmethod
+    def _pet(db, project_id):
+        settings = {**_DEFAULT_SETTINGS, **Workspace._get(db, "settings", {})}
+        return Workspace._get(
+            db,
+            f"project:{project_id}:pet",
+            {
+                "type": "dog",
+                "name": settings["pet_name"],
+                "room": settings["room"],
+            },
+        )
+
+    def set_pet(self, project_id, *, name=None, room=None):
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            pet = self._pet(db, project_id)
+            if name is not None:
+                pet["name"] = required_text(name, "Pet name")[:24]
+            if room is not None:
+                if room not in {"Inside", "Outside"}:
+                    raise ValueError("Choose Inside or Outside.")
+                pet["room"] = room
+            self._put(db, f"project:{project_id}:pet", pet)
+            return pet
+
+    @staticmethod
+    def focus_elapsed(active, now=None):
+        if not active:
+            return 0
+        saved = active.get("elapsed_seconds", 0)
+        if active.get("paused"):
+            return saved
+        since = _utc(active.get("running_since", active["started_at"]))
+        return saved + max(0, (_utc(now) - since).total_seconds())
+
+    def pause_focus(self, token, *, resume=False, now=None):
+        moment = _utc(now)
+        with self._write() as db:
+            active = self._get(db, "active_focus")
+            if not active or active["token"] != token:
+                raise ValueError("This focus session is no longer active.")
+            self._ensure_open(db, active["project_id"])
+            if resume and active.get("paused"):
+                active.update(paused=False, running_since=moment.isoformat())
+            elif not resume and not active.get("paused"):
+                active.update(elapsed_seconds=self.focus_elapsed(active, moment), paused=True)
+            self._put(db, "active_focus", active)
+            return active
+
+    @staticmethod
+    def _touch_tasks(db, project_id, task_ids):
+        key = f"project:{project_id}:task_updates"
+        updates = Workspace._get(db, key, {})
+        for task_id in task_ids:
+            updates[str(task_id)] = _utc().isoformat()
+        Workspace._put(db, key, updates)
+
+    @staticmethod
+    def _sync_completion(db, project_id):
+        snapshot = db.get_project_snapshot(project_id)
+        tasks = snapshot["tasks"]
+        complete = (
+            bool(tasks)
+            and all(t["status"] == "done" for t in tasks)
+            and all(
+                any(t["milestone_id"] == m["id"] for t in tasks) for m in snapshot["milestones"]
+            )
+        )
+        key = f"project:{project_id}:completed_at"
+        if complete and not Workspace._get(db, key):
+            dates = [t["completed_at"] for t in tasks if t.get("completed_at")]
+            Workspace._put(db, key, max(dates) if dates else _utc().isoformat())
+        elif not complete:
+            Workspace._put(db, key, None)
+        return complete
+
+    def completion_summary(self, project_id):
+        with self._db() as db:
+            snapshot = db.get_project_snapshot(project_id)
+            tasks = snapshot["tasks"]
+            complete = (
+                bool(tasks)
+                and all(t["status"] == "done" for t in tasks)
+                and all(
+                    any(t["milestone_id"] == m["id"] for t in tasks) for m in snapshot["milestones"]
+                )
+            )
+            completed_at = self._get(db, f"project:{project_id}:completed_at")
+            if complete and not completed_at:
+                dates = [t["completed_at"] for t in tasks if t.get("completed_at")]
+                completed_at = max(dates) if dates else None
+            return {
+                "complete": complete,
+                "completed_at": completed_at,
+                "tasks": len(tasks),
+                "milestones": sum(
+                    bool(owned := [t for t in tasks if t["milestone_id"] == m["id"]])
+                    and all(t["status"] == "done" for t in owned)
+                    for m in snapshot["milestones"]
+                ),
+                "focus_seconds": sum(s["duration_seconds"] for s in snapshot["focus_sessions"]),
+                "start_date": snapshot["project"].get("start_date")
+                or snapshot["project"]["created_at"][:10],
+            }
+
+    def archive_project(self, project_id):
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            if not self._sync_completion(db, project_id):
+                raise ValueError("Complete all tasks before archiving.")
+            active = self._get(db, "active_focus")
+            if active and active["project_id"] == project_id:
+                raise ValueError("End the active focus session before archiving.")
+            self._put(db, f"project:{project_id}:archived", True)
+
+    def update_tasks(self, project_id, task_ids, status):
+        ids = set(task_ids)
+        if not ids:
+            raise ValueError("Select at least one task.")
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            for task_id in ids:
+                db.update_task_status(project_id, task_id, status)
+            self._touch_tasks(db, project_id, ids)
+            self._claim_rewards(db, project_id)
+            self._sync_completion(db, project_id)
+
+    def complete_milestone(self, project_id, milestone_id):
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            tasks = [t for t in db.list_tasks(project_id) if t["milestone_id"] == milestone_id]
+            if not tasks:
+                raise ValueError("The milestone has no tasks.")
+            for task in tasks:
+                db.update_task_status(project_id, task["id"], "done")
+            self._touch_tasks(db, project_id, [t["id"] for t in tasks])
+            self._claim_rewards(db, project_id)
+            self._sync_completion(db, project_id)
+
+    def buy_pet_item(self, project_id, item):
+        if item not in PET_SHOP:
+            raise ValueError("Unknown item.")
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            reward = self._claim_rewards(db, project_id)
+            key = f"project:{project_id}:upgrades"
+            upgrades = self._get(db, key, {})
+            if upgrades.get(item, 0) >= 3:
+                raise ValueError("This upgrade is already at its highest level.")
+            if reward["treats"] < PET_SHOP[item]:
+                raise ValueError("Complete more tasks to earn enough treat points.")
+            reward["treats"] -= PET_SHOP[item]
+            upgrades[item] = upgrades.get(item, 0) + 1
+            self._put(db, f"project:{project_id}:companion", reward)
+            self._put(db, key, upgrades)
+            return upgrades
+
+    def pet_upgrades(self, project_id):
+        with self._db() as db:
+            self._project(db, project_id)
+            return self._get(db, f"project:{project_id}:upgrades", {})
+
+    def edit_record(self, project_id, kind, *, record_id=None, delete=False, **values):
+        """CRUD through the same connection; validate the entire resulting schedule before commit."""
+        if kind not in {"task", "milestone"}:
+            raise ValueError("Choose task or milestone.")
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            before = db.get_project_snapshot(project_id)
+            records = before["tasks" if kind == "task" else "milestones"]
+            existing = next((r for r in records if r["id"] == record_id), None)
+            if record_id is not None and existing is None:
+                raise ValueError("Select a record in this project.")
+            table = "tasks" if kind == "task" else "milestones"
+            active = self._get(db, "active_focus")
+            if delete:
+                affected = (
+                    {record_id}
+                    if kind == "task"
+                    else {t["id"] for t in before["tasks"] if t["milestone_id"] == record_id}
+                )
+                if active and active["project_id"] == project_id and active["task_id"] in affected:
+                    raise ValueError("End the affected focus session before deleting.")
+                db.connection.execute(
+                    f"DELETE FROM {table} WHERE project_id = ? AND id = ?", (project_id, record_id)
+                )
+            elif kind == "task":
+                merged = {**(existing or {}), **values}
+                title = required_text(merged.get("title"), "Task title")
+                due = calendar_day(merged.get("due_date"), "Task deadline").isoformat()
+                milestone_id = merged.get("milestone_id")
+                if milestone_id not in {m["id"] for m in before["milestones"]}:
+                    raise ValueError("Choose a milestone in this project.")
+                priority = merged.get("priority", "normal")
+                if priority not in {"high", "normal", "low"}:
+                    raise ValueError("Invalid priority.")
+                if existing:
+                    db.connection.execute(
+                        "UPDATE tasks SET title=?, due_date=?, milestone_id=? WHERE id=? AND project_id=?",
+                        (title, due, milestone_id, record_id, project_id),
+                    )
+                else:
+                    high = db.connection.execute(
+                        "SELECT COALESCE(MAX(id),0) FROM tasks"
+                    ).fetchone()[0]
+                    earned = self._get(db, f"project:{project_id}:companion", {}).get(
+                        "earned_tasks", []
+                    )
+                    fresh_id = max([high, *earned]) + 1
+                    cursor = db.connection.execute(
+                        "INSERT INTO tasks (id,project_id,milestone_id,title,due_date,status,position) VALUES (?,?,?,?,?,?,?)",
+                        (
+                            fresh_id,
+                            project_id,
+                            milestone_id,
+                            title,
+                            due,
+                            "not_started",
+                            len(before["tasks"]),
+                        ),
+                    )
+                    record_id = cursor.lastrowid
+                key = f"project:{project_id}:priorities"
+                priorities = self._get(db, key, {})
+                priorities[str(record_id)] = priority
+                self._put(db, key, priorities)
+                self._touch_tasks(db, project_id, [record_id])
+            else:
+                merged = {**(existing or {}), **values}
+                title = required_text(merged.get("title"), "Milestone title")
+                due = calendar_day(merged.get("due_date"), "Milestone deadline").isoformat()
+                start = merged.get("start_date")
+                start = calendar_day(start, "Milestone start").isoformat() if start else None
+                reason = merged.get("rationale") or None
+                if existing:
+                    db.connection.execute(
+                        "UPDATE milestones SET title=?,due_date=?,start_date=?,rationale=? WHERE id=? AND project_id=?",
+                        (title, due, start, reason, record_id, project_id),
+                    )
+                else:
+                    high = db.connection.execute(
+                        "SELECT COALESCE(MAX(id),0) FROM milestones"
+                    ).fetchone()[0]
+                    earned = self._get(db, f"project:{project_id}:companion", {}).get(
+                        "earned_milestones", []
+                    )
+                    fresh_id = max([high, *earned]) + 1
+                    cursor = db.connection.execute(
+                        "INSERT INTO milestones (id,project_id,title,due_date,start_date,rationale,position) VALUES (?,?,?,?,?,?,?)",
+                        (
+                            fresh_id,
+                            project_id,
+                            title,
+                            due,
+                            start,
+                            reason,
+                            len(before["milestones"]),
+                        ),
+                    )
+                    record_id = cursor.lastrowid
+            self._validate_saved(db, project_id)
+            self._claim_rewards(db, project_id)
+            self._sync_completion(db, project_id)
+            return record_id
+
+    @staticmethod
+    def _validate_saved(db, project_id):
+        """Editable projects may contain an empty milestone or no tasks while being organized."""
+        snapshot = db.get_project_snapshot(project_id)
+        project = snapshot["project"]
+        from validation import planning_window, prepare_milestones
+
+        deadline, start = planning_window(project["deadline"], project.get("start_date"))
+        for phase in snapshot["milestones"]:
+            end = calendar_day(phase["due_date"], "Milestone deadline")
+            begin = (
+                calendar_day(phase["start_date"], "Milestone start")
+                if phase.get("start_date")
+                else start
+            )
+            if end > deadline or (begin and (end < begin or (start and begin < start))):
+                raise ValueError("Milestone dates must fit inside the project window.")
+            tasks = [t for t in snapshot["tasks"] if t["milestone_id"] == phase["id"]]
+            if tasks:
+                prepare_milestones(
+                    [{**phase, "tasks": tasks}], deadline, start_date=start, reset_status=True
+                )
+
+    def replan_signature(self, project_id):
+        with self._db() as db:
+            return self._schedule_signature(db.get_project_snapshot(project_id))
+
+    @staticmethod
+    def _schedule_signature(snapshot):
+        return hashlib.sha256(
+            json.dumps(snapshot, sort_keys=True, default=str).encode()
+        ).hexdigest()
+
+    def apply_replan(self, project_id, proposal, expected_signature):
+        """Apply an explicitly approved date-only proposal; reject changes since its preview."""
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            snapshot = db.get_project_snapshot(project_id)
+            if self._schedule_signature(snapshot) != expected_signature:
+                raise ValueError("Project changed since preview. Generate a fresh proposal.")
+            milestones = {m["id"]: m for m in snapshot["milestones"]}
+            tasks = {t["id"]: t for t in snapshot["tasks"]}
+            changes = proposal["task_dates"]
+            pending = {t["id"] for t in tasks.values() if t["status"] != "done"}
+            if set(map(int, changes)) != pending:
+                raise ValueError("The proposal must cover every unfinished task exactly once.")
+            for raw_id, due in changes.items():
+                task_id = int(raw_id)
+                db.connection.execute(
+                    "UPDATE tasks SET due_date=? WHERE project_id=? AND id=?",
+                    (calendar_day(due, "Task date").isoformat(), project_id, task_id),
+                )
+            phases = proposal["milestone_dates"]
+            if set(map(int, phases)) != set(milestones):
+                raise ValueError("The proposal must cover every milestone.")
+            for raw_id, dates in phases.items():
+                db.connection.execute(
+                    "UPDATE milestones SET start_date=?,due_date=? WHERE project_id=? AND id=?",
+                    (dates["start_date"], dates["due_date"], project_id, int(raw_id)),
+                )
+            db.connection.execute(
+                "UPDATE projects SET deadline=? WHERE id=?", (proposal["deadline"], project_id)
+            )
+            self._validate_saved(db, project_id)
+            self._touch_tasks(db, project_id, pending)

@@ -66,6 +66,7 @@ def prepare_milestones(
     start_date: Any = None,
     reset_status: bool = False,
     require_schedule: bool = False,
+    allow_empty: bool = False,
 ) -> list[dict[str, Any]]:
     """Validate once with the same rules at each boundary.
 
@@ -76,7 +77,7 @@ def prepare_milestones(
     if (
         not isinstance(milestones, Sequence)
         or isinstance(milestones, (str, bytes))
-        or not milestones
+        or (not milestones and not allow_empty)
     ):
         raise ValueError("Plan must contain at least one milestone in a milestones list.")
     clean = []
@@ -104,7 +105,7 @@ def prepare_milestones(
         if (
             not isinstance(raw_tasks, Sequence)
             or isinstance(raw_tasks, (str, bytes))
-            or not raw_tasks
+            or (not raw_tasks and not allow_empty)
         ):
             raise ValueError(f"Milestone '{title}' needs at least one task.")
         tasks = []

@@ -1,17 +1,46 @@
-"""Shared Streamlit interaction helpers; model calls are controlled by each test."""
+"""Shared interaction helpers that open projects through the new welcome flow."""
 
+import os
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from ui_backend import Workspace
+
 APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
-def run_app():
+def run_app(open_saved=True):
     app = AppTest.from_file(APP, default_timeout=20).run()
+    assert not app.exception
+    path = os.environ.get("PAWGRESS_DB_PATH")
+    if open_saved and path and Workspace(path).list_projects():
+        next(b for b in app.button if b.label == "Active Projects").click().run()
+        opens = [b for b in app.button if b.label == "Open project"]
+        if opens:
+            opens[0].click().run()
+    assert not app.exception
+    return app
+
+
+def navigate(app, section):
+    app.radio(key="navigation").set_value(section).run()
     assert not app.exception
     return app
 
 
 def button(app, label):
+    if label == "New project":
+        next(b for b in app.button if b.label == "Home").click().run()
+        label = "Create New Project"
+    if label == "Explore with an example" and not any(b.label == label for b in app.button):
+        button(app, "New project").click().run()
+    if label == "Edit selected project":
+        navigate(app, "Project Settings")
+        # The settings page itself is the explicit edit entry.
+        return next(b for b in app.button if b.label == "Save project changes")
+    if label == "Back to idle":
+        label = "Confirm session result"
+    if label == "Return to focus":
+        label = "Return to active focus"
     return next(item for item in app.button if item.label == label)
