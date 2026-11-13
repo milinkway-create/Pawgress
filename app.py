@@ -910,7 +910,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 with st.spinner("Preparing your answer…", show_time=True):
                     result = ask_project_agent(
                         str(project_id),
-                        prompt + "\nResponse preference: " + style,
+                        prompt,
                         schedule_reader=lambda value: ws.schedule_reader(
                             value, as_of=local_today()
                         ),
@@ -921,6 +921,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                         history=history[:-1]
                         if retry and history and history[-1]["role"] == "user"
                         else history,
+                        response_preference=style,
                     )
                 ws.append_chat(
                     project_id,
