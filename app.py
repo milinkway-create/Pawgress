@@ -922,6 +922,10 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                         if retry and history and history[-1]["role"] == "user"
                         else history,
                         response_preference=style,
+                        context_metadata={
+                            "application_timezone": prefs["timezone"],
+                            "configured_focus_target_minutes": prefs["focus_minutes"],
+                        },
                     )
                 ws.append_chat(
                     project_id,
