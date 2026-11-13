@@ -478,11 +478,18 @@ def test_agent_002_saved_changes_override_old_answer_in_same_and_fresh_conversat
             return {"content": json.dumps({"answer": "Draft is complete."})}
 
     same_conversation = ask_project_agent(
-        str(pid), question, schedule_reader=ws.schedule_reader, client=CurrentFactsClient(),
+        str(pid),
+        question,
+        schedule_reader=ws.schedule_reader,
+        client=CurrentFactsClient(),
         history=ws.chat_history(pid),
     )
     fresh_conversation = ask_project_agent(
-        str(pid), question, schedule_reader=ws.schedule_reader, client=CurrentFactsClient(), history=[]
+        str(pid),
+        question,
+        schedule_reader=ws.schedule_reader,
+        client=CurrentFactsClient(),
+        history=[],
     )
 
     assert same_conversation["answer"] == fresh_conversation["answer"] == "Draft is complete."
@@ -519,9 +526,7 @@ def test_agent_003_008_near_duplicate_to_a_different_question_is_retried_without
     )
 
     assert result["model_requests"] == 2
-    assert result["answer"].endswith(
-        "The Draft task is unfinished. Start by writing one sentence."
-    )
+    assert result["answer"].endswith("The Draft task is unfinished. Start by writing one sentence.")
     retry_system = client.requests[1]["messages"][0]["content"]
     assert "Your previous answer repeated an earlier response" in retry_system
     assert '"prior_user_messages":[]' in retry_system
@@ -605,11 +610,17 @@ def test_agent_004_and_same_named_tasks_stay_scoped_to_the_selected_project(save
             return {"content": json.dumps({"answer": answer})}
 
     first_answer = ask_project_agent(
-        str(first_id), "Is Draft done?", schedule_reader=ws.schedule_reader, client=TaskStatusClient(),
+        str(first_id),
+        "Is Draft done?",
+        schedule_reader=ws.schedule_reader,
+        client=TaskStatusClient(),
         history=ws.chat_history(first_id),
     )
     second_answer = ask_project_agent(
-        str(second_id), "Is Draft done?", schedule_reader=ws.schedule_reader, client=TaskStatusClient(),
+        str(second_id),
+        "Is Draft done?",
+        schedule_reader=ws.schedule_reader,
+        client=TaskStatusClient(),
         history=ws.chat_history(second_id),
     )
 
