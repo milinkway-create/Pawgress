@@ -522,6 +522,7 @@ class Workspace:
             "tasks": [
                 {
                     "task_id": str(task["id"]),
+                    "milestone_id": str(task["milestone_id"]),
                     "title": task["title"],
                     "due_date": task["due_date"],
                     "status": task["status"],
