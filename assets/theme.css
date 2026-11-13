@@ -158,3 +158,15 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 .st-key-chat_history{height:clamp(180px,calc(100vh - 590px),340px)!important}
 @media(max-width:680px){.st-key-chat_history{height:320px!important}}
 @media(max-width:680px){.st-key-welcome_panel [data-testid="stHorizontalBlock"]{flex-direction:column-reverse}}
+
+/* Project workflow: an accessible side assistant stacks below content on mobile. */
+.st-key-persistent_chat { position: sticky; top: 1rem; max-height: 92vh; overflow-y: auto; }
+.pg-cat-home { border-radius: 24px; overflow: hidden; position: relative; }
+.pg-cat-home svg { width: 100%; max-height: 330px; }
+.pg-cat-moving svg { animation: pg-breathe 2s ease-in-out infinite alternate; }
+.pg-pet-items { text-align: center; font-size: 2rem; margin-top: -2rem; position: relative; }
+.pg-upgrade-display { padding: 1rem; border-radius: 18px; background: #eaf3ee; font-size: 2rem; text-align: center; }
+.pg-celebrate { padding: 1rem; color: #3e6e55; text-align: center; font-weight: 700; animation: pg-breathe 1.5s ease-in-out 2 alternate; }
+@keyframes pg-breathe { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+@media (max-width: 800px) { .st-key-persistent_chat { position: static; max-height: none; } }
+@media (prefers-reduced-motion: reduce) { .pg-cat-moving svg, .pg-celebrate { animation: none; } }

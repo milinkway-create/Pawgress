@@ -6,7 +6,7 @@ import os
 import sqlite3
 import time
 from base64 import b64encode
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from html import escape
 from pathlib import Path
@@ -24,12 +24,13 @@ from planner import (
     PlanningClient,
     PlanValidationError,
     generate_plan,
+    propose_replan,
     validate_plan,
 )
-from ui_backend import Workspace
+from ui_backend import PET_SHOP, Workspace, random_pet_name
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = "2026.10.31.4"
+APP_VERSION = "2026.11.13.1"
 STATUS_LABELS = {
     "not_started": "To do",
     "in_progress": "In progress",
@@ -92,7 +93,13 @@ def asset(name: str) -> str:
 def draw_pet(state: str, companion: dict | None = None, room: str = "Inside") -> None:
     companion = companion or {"stage": 0, "bed": False, "ball": False, "treats": 0}
     settings = preferences()
-    name = escape(settings["pet_name"], quote=True)
+    selected = st.session_state.get("project_picker")
+    pet = (
+        workspace().snapshot(selected)["pet"]
+        if selected
+        else {"type": "dog", "name": settings["pet_name"]}
+    )
+    name = escape(pet["name"], quote=True)
     outside = room == "Outside"
     stage = min(3, companion["stage"])
     world = f"world-{stage}.png" if outside else "room.png"
@@ -111,6 +118,23 @@ def draw_pet(state: str, companion: dict | None = None, room: str = "Inside") ->
         "session_finished": "celebrating a saved focus session",
     }[state]
     moving = state == "focusing" and not settings["reduced_motion"]
+    if pet["type"] == "cat":
+        happy = state == "session_finished"
+        st.html(f'''<div class="pg-cat-home {"pg-cat-moving" if moving else ""}" aria-label="{name}, {state_alt}">
+          <svg viewBox="0 0 460 260" role="img" aria-label="Cat companion">
+          <rect width="460" height="260" rx="24" fill="{"#deeee5" if outside else "#f5e7da"}"/>
+          <ellipse cx="230" cy="226" rx="115" ry="14" fill="#d9c8b4"/>
+          <path d="M280 205 Q370 180 325 140" fill="none" stroke="#daaa75" stroke-width="22" stroke-linecap="round"/>
+          <ellipse cx="230" cy="184" rx="65" ry="47" fill="#daaa75"/>
+          <path d="M164 121 L168 49 L211 83 Q235 69 254 83 L295 49 L296 127Z" fill="#daaa75"/>
+          <path d="M176 87 L179 65 L195 83 M271 83 L284 65 L285 91" stroke="#e9b5ac" stroke-width="10"/>
+          <ellipse cx="230" cy="125" rx="69" ry="52" fill="#ecc491"/>
+          <path d="M192 119 q8 {-10 if happy else -5} 16 0 M251 119 q8 {-10 if happy else -5} 16 0" fill="none" stroke="#554435" stroke-width="5" stroke-linecap="round"/>
+          <path d="M224 134 L236 134 L230 141Z" fill="#b87773"/><path d="M230 141 q-9 14 -17 3 M230 141 q9 14 17 3" fill="none" stroke="#554435" stroke-width="3"/>
+          <path d="M180 137 L143 131 M181 146 L144 153 M280 137 L318 131 M280 146 L318 153" stroke="#80654b" stroke-width="2"/>
+          <text x="230" y="247" text-anchor="middle" fill="#554435" font-size="16">{name}</text>
+          </svg><div class="pg-pet-items">{"🛏️" if companion["bed"] else ""} {"⚽" if companion["ball"] else ""} {"🥣" if companion["treats"] else ""}</div></div>''')
+        return
     st.html(f'''<div class="pg-scene {"outside" if outside else "inside"}" data-pet-state="{state}">
       <img class="pg-world" src="{asset(world)}" alt="{"Home construction stage " + str(stage) if outside else "Your companion’s sunlit room"}">
       {extra}<img class="pg-dog {"building" if moving else ""}" src="{asset(state + ".png")}" alt="{name}, {state_alt}">
@@ -151,63 +175,10 @@ def example_draft() -> dict:
         "deadline": (today + timedelta(days=21)).isoformat(),
         "plan": {"milestones": milestones},
         "source": "example",
+        "pet_type": st.session_state.get("setup_pet_type", "dog"),
+        "pet_name": st.session_state.get("setup_pet_name", "Mochi"),
         "token": uuid4().hex,
     }
-
-
-def welcome_preview() -> None:
-    preview = example_draft()
-    milestones = preview["plan"]["milestones"]
-    with st.container(key="welcome_panel"):
-        st.html('<span class="pg-chip insufficient_data">Example preview</span>')
-        details, companion = st.columns([1, 1.2], vertical_alignment="center")
-        with details:
-            st.subheader("A little progress. A place to grow.")
-            st.write("Turn your next big idea into small steps, with a companion by your side.")
-            st.caption(
-                "Explore this sample workspace. Your own projects start when you review and save a plan."
-            )
-            if st.button(
-                "Create your project", type="primary", icon=":material/add:", width="stretch"
-            ):
-                st.session_state.creating_project = True
-                st.rerun()
-            if st.button("Explore with an example", icon=":material/wand_stars:", width="stretch"):
-                st.session_state.draft = preview
-                st.rerun()
-        with companion:
-            room = st.segmented_control(
-                "Home preview",
-                ["Inside", "Outside"],
-                default="Inside",
-                required=True,
-                key="preview_room",
-            )
-            draw_pet("idle", room=room)
-            st.caption("Meet your companion. Tasks earn treats; milestones help build your home.")
-    with st.container(key="preview_tasks"):
-        eyebrow("YOUR NEXT SMALL STEPS")
-        st.subheader("Your tasks")
-        st.caption(f"{preview['title']} · 6 sample tasks · not saved")
-        for milestone in milestones:
-            for task in milestone["tasks"]:
-                st.html(f"""<div class="pg-preview-task">
-                  <div><div class="pg-preview-task-title">{escape(task["title"])}</div>
-                  <div class="pg-task-meta">{escape(milestone["title"])} · {pretty_day(task["due_date"])}</div></div>
-                  <span class="pg-chip insufficient_data">To do</span>
-                </div>""")
-        st.caption(
-            "Review and save the example to try task updates, focus sessions and companion rewards. No model is needed for the example."
-        )
-    with st.container(key="preview_timeline"):
-        eyebrow("THE PATH AHEAD")
-        st.subheader("Timeline preview")
-        st.caption("Three sample milestones. You can edit their steps and dates before saving.")
-        for milestone in milestones:
-            st.html(f"""<div class="pg-timeline"><div class="pg-timeline-item">
-              <div class="pg-timeline-title">{escape(milestone["title"])}</div>
-              <div class="pg-task-meta">{pretty_day(milestone["due_date"])} · {len(milestone["tasks"])} tasks</div>
-            </div></div>""")
 
 
 def milestone_timing(milestone: dict) -> str:
@@ -222,11 +193,21 @@ def milestone_timing(milestone: dict) -> str:
     return f"{pretty_day(start.isoformat())} – {end} · {days} calendar day(s)"
 
 
+def suggest_pet_name():
+    st.session_state.setup_pet_name = random_pet_name()
+
+
 def goal_form() -> None:
     with st.container(key="goal_panel"):
         eyebrow("A NEW CHAPTER")
         st.subheader("What are you working toward?")
         st.caption("Start with a goal. Review the plan together before saving anything.")
+        st.session_state.setdefault("setup_pet_name", random_pet_name())
+        st.selectbox(
+            "Choose your companion", ["dog", "cat"], format_func=str.title, key="setup_pet_type"
+        )
+        st.text_input("Pet name", key="setup_pet_name", max_chars=24)
+        st.button("Suggest another name", on_click=suggest_pet_name)
         with st.form("goal_form"):
             title = st.text_input(
                 "Project name", placeholder="e.g. Website launch", max_chars=100, key="goal_title"
@@ -310,6 +291,8 @@ def goal_form() -> None:
                         "source": "ai",
                         "milestone_detail": milestone_detail,
                         "token": uuid4().hex,
+                        "pet_type": st.session_state.setup_pet_type,
+                        "pet_name": st.session_state.setup_pet_name.strip() or random_pet_name(),
                     }
                     st.rerun()
                 except (ConnectionError, OSError):
@@ -457,9 +440,12 @@ def review_plan() -> None:
                         source=draft["source"],
                         start_date=project_start,
                         milestone_detail=draft.get("milestone_detail", "auto"),
+                        pet_type=draft.get("pet_type", "dog"),
+                        pet_name=draft.get("pet_name"),
                     )
                     workspace().snapshot(project_id)
                     st.session_state.pending_project = project_id
+                    st.session_state.route = "project"
                     st.session_state.pending_nav = "Overview"
                     st.session_state.pop("draft", None)
                     notice("Your plan is saved. Let’s take the first small step.")
@@ -469,38 +455,6 @@ def review_plan() -> None:
         if st.button("Discard draft", icon=":material/close:"):
             st.session_state.pop("draft", None)
             st.rerun()
-
-
-def project_summary(snapshot: dict, assessment: dict) -> None:
-    project = snapshot["project"]
-    with st.container(key="project_summary"):
-        details, companion = st.columns([2.2, 1], vertical_alignment="center")
-        with details:
-            eyebrow("CURRENT PROJECT")
-            st.subheader(project["display_name"])
-            if project["display_name"] != project["goal"]:
-                st.caption(project["goal"])
-            st.html(
-                f'<span class="pg-chip {assessment["status"]}">{PROGRESS_LABELS[assessment["status"]]}</span>'
-            )
-            st.caption(
-                f"{milestone_timing({'start_date': project.get('start_date'), 'due_date': project['deadline']})} · {len(snapshot['milestones'])} milestones"
-            )
-            level = project.get("milestone_detail", "auto")
-            if level != "auto":
-                st.caption(f"Milestone detail: {MILESTONE_LEVELS[level]['label']}")
-            st.progress(
-                assessment["percent_complete"] / 100,
-                text=f"{assessment['completed_tasks']} of {assessment['total_tasks']} tasks complete",
-            )
-            if project["plan_source"] == "example":
-                st.caption("Example project · your changes and focus sessions are saved normally.")
-        with companion:
-            active = workspace().active_focus()
-            state = "focusing" if active and active["project_id"] == project["id"] else "idle"
-            draw_pet(
-                state, workspace().companion(project["id"]), preferences().get("room", "Inside")
-            )
 
 
 def manage_project(snapshot: dict, *, expanded=False) -> None:
@@ -604,6 +558,7 @@ def manage_project(snapshot: dict, *, expanded=False) -> None:
         if st.button("Delete project", key=f"delete_project_{project_id}", disabled=not confirm):
             try:
                 workspace().delete_project(project_id)
+                st.session_state.route = "home"
                 for key in list(st.session_state):
                     if key.startswith(
                         (
@@ -625,163 +580,84 @@ def manage_project(snapshot: dict, *, expanded=False) -> None:
                 display_error(error)
 
 
-def task_panel(snapshot: dict, all_tasks: bool = False) -> None:
-    project_id = snapshot["project"]["id"]
-    with st.container(key="task_panel"):
-        eyebrow("ONE THING AT A TIME")
-        st.subheader("Your tasks")
-        choice = st.segmented_control(
-            "Task filter",
-            ["Open", "All", "Complete"],
-            default="All" if all_tasks else "Open",
-            key=f"task_filter_{project_id}",
-            label_visibility="collapsed",
-            required=True,
-        )
-        tasks = [
-            t
-            for t in snapshot["tasks"]
-            if choice == "All" or (t["status"] == "done") == (choice == "Complete")
-        ]
-        milestone_names = {m["id"]: m["title"] for m in snapshot["milestones"]}
-        if not tasks:
-            st.caption("All clear. Enjoy your progress, or switch to All to review completed work.")
-        for task in tasks:
-            title, status, action = st.columns(
-                [2.1, 1.1, 0.65], vertical_alignment="center", gap="small"
-            )
-            with title:
-                st.write(task["title"])
-                st.caption(
-                    f"{milestone_names.get(task['milestone_id'], 'Milestone')} · {pretty_day(task['due_date'])}"
-                )
-            with status:
-                status_key = f"task_status_{project_id}_{task['id']}"
-                loaded_key = f"task_loaded_{project_id}_{task['id']}"
-                if st.session_state.get(loaded_key) != task["status"]:
-                    st.session_state[status_key] = task["status"]
-                    st.session_state[loaded_key] = task["status"]
-                selected = st.selectbox(
-                    f"Status for {task['title']}",
-                    list(STATUS_LABELS),
-                    index=list(STATUS_LABELS).index(task["status"]),
-                    format_func=STATUS_LABELS.get,
-                    label_visibility="collapsed",
-                    key=status_key,
-                )
-            with action:
-                if st.button(
-                    "Update",
-                    key=f"update_{task['id']}",
-                    help=f"Save the status for {task['title']}",
-                    width="stretch",
-                ):
-                    try:
-                        workspace().update_task(project_id, task["id"], selected)
-                        notice(
-                            "Task updated. Your progress and companion’s rewards are up to date."
-                        )
-                        st.rerun()
-                    except (ValueError, KeyError, sqlite3.Error) as error:
-                        display_error(error)
-            st.divider()
-
-
 @st.fragment(run_every=1)
+def live_focus_clock(project_id):
+    active = workspace().active_focus()
+    if active and active["project_id"] == project_id:
+        elapsed = workspace().focus_elapsed(active)
+        remaining = max(0, preferences()["focus_minutes"] * 60 - int(elapsed))
+        st.metric("Remaining focus time", duration(remaining))
+        st.caption(
+            f"{duration(elapsed)} active time · {'Paused' if active.get('paused') else 'Running'}"
+        )
+        if remaining == 0:
+            st.info("Target reached. End the session to save; active time continues until then.")
+
+
 def focus_panel(project_id: int) -> None:
     ws = workspace()
     snapshot = ws.snapshot(project_id)
     active = ws.active_focus()
-    prefs = preferences()
-    by_id = {t["id"]: t for t in snapshot["tasks"]}
-    with st.container(key="focus_panel"):
-        eyebrow("A LITTLE FOCUS GOES A LONG WAY")
-        st.subheader("Time to focus")
-        controls, pet = st.columns([1, 1.1], vertical_alignment="center")
-        state = "idle"
-        with controls:
-            if active:
-                if active["project_id"] != project_id:
-                    st.info(
-                        "A focus session is running in another project. Return to that project to end it."
-                    )
-                else:
-                    state = "focusing"
-                    elapsed = (
-                        datetime.now(timezone.utc) - datetime.fromisoformat(active["started_at"])
-                    ).total_seconds()
-                    remaining = max(0, prefs["focus_minutes"] * 60 - int(elapsed))
-                    st.html(f'<div class="pg-focus-clock">{duration(remaining)}</div>')
-                    st.write(by_id[active["task_id"]]["title"])
-                    if remaining == 0:
-                        st.info(
-                            "Focus target reached. End the session to save it; elapsed time continues until you do."
-                        )
-                    st.caption(
-                        f"{duration(elapsed)} elapsed · {prefs['pet_name']} is building with you."
-                    )
-                    if st.button(
-                        "End focus session",
-                        type="primary",
-                        key=f"end_focus_{active['token']}",
-                        disabled=elapsed < 1,
-                    ):
-                        try:
-                            session = ws.finish_focus(active["token"])
-                            st.session_state.finished_session_id = session["id"]
-                            notice(
-                                f"Saved {duration(session['duration_seconds'])} of focus. Confirm task completion separately."
-                            )
-                            st.rerun()
-                        except (ValueError, KeyError, sqlite3.Error) as error:
-                            display_error(error)
-            else:
-                finished_id = st.session_state.get("finished_session_id")
-                finished = next(
-                    (s for s in snapshot["focus_sessions"] if s["id"] == finished_id), None
-                )
-                if finished:
-                    state = "session_finished"
-                    st.success(
-                        f"Nice work. {duration(finished['duration_seconds'])} of focus saved."
-                    )
-                    st.caption("Your task stays open until you confirm it’s complete.")
-                    if st.button("Back to idle", key=f"idle_{project_id}"):
-                        st.session_state.pop("finished_session_id", None)
-                        st.rerun()
-                open_tasks = [t for t in snapshot["tasks"] if t["status"] != "done"]
-                if open_tasks:
-                    st.html(f'<div class="pg-focus-clock">{prefs["focus_minutes"]}:00</div>')
-                    selected = st.selectbox(
-                        "Task to focus on",
-                        [t["id"] for t in open_tasks],
-                        format_func=lambda value: by_id[value]["title"],
-                        key=f"focus_task_{project_id}",
-                    )
-                    if st.button(
-                        "Start focus session",
-                        type="primary",
-                        key=f"start_focus_{project_id}",
-                        icon=":material/play_arrow:",
-                    ):
-                        try:
-                            ws.start_focus(project_id, selected)
-                            st.session_state.pop("finished_session_id", None)
-                            st.rerun()
-                        except (ValueError, KeyError, sqlite3.Error) as error:
-                            display_error(error)
-                else:
-                    st.success("Every task is complete. Take a moment to enjoy what you’ve built.")
-            st.caption("Ending a session saves time. Completing a task is a separate action.")
-        with pet:
-            draw_pet(state, ws.companion(project_id), prefs.get("room", "Inside"))
-            st.caption(
-                {
-                    "idle": f"{prefs['pet_name']} is ready when you are.",
-                    "focusing": "A little company while you focus.",
-                    "session_finished": "One focused session. One step closer.",
-                }[state]
+    st.subheader("Time to focus")
+    if active:
+        if active["project_id"] != project_id:
+            st.info(
+                "A session is running in another project. Return there before starting another."
             )
+            return
+        task = next(t for t in snapshot["tasks"] if t["id"] == active["task_id"])
+        st.write(f"**{task['title']}**")
+        live_focus_clock(project_id)
+        pause = "Resume focus" if active.get("paused") else "Pause focus"
+        if st.button(pause):
+            ws.pause_focus(active["token"], resume=bool(active.get("paused")))
+            st.rerun()
+        if st.button("End focus session", disabled=ws.focus_elapsed(active) < 1):
+            session = ws.finish_focus(active["token"])
+            st.session_state.finished_focus = {
+                "project_id": project_id,
+                "task_id": active["task_id"],
+                "seconds": session["duration_seconds"],
+            }
+            st.rerun()
+    else:
+        finished = st.session_state.get("finished_focus")
+        if finished and finished["project_id"] == project_id:
+            st.success(
+                f"Saved {duration(finished['seconds'])} of focused time. Pauses are excluded."
+            )
+            status = st.radio(
+                "Update the focused task?",
+                ["Keep current status", "Mark as In Progress", "Mark as Completed"],
+                key="focus_finish_choice",
+            )
+            if st.button("Confirm session result"):
+                if status != "Keep current status":
+                    ws.update_task(
+                        project_id,
+                        finished["task_id"],
+                        "done" if status == "Mark as Completed" else "in_progress",
+                    )
+                st.session_state.pop("finished_focus", None)
+                st.session_state.pop("focus_finish_choice", None)
+                st.rerun()
+        tasks = [t for t in snapshot["tasks"] if t["status"] != "done"]
+        if tasks:
+            lookup = {t["id"]: t for t in tasks}
+            selected = st.selectbox(
+                "Task to focus on",
+                list(lookup),
+                format_func=lambda i: lookup[i]["title"],
+                key=f"focus_task_{project_id}",
+            )
+            st.caption(
+                f"Target: {preferences()['focus_minutes']} minutes. Ending focus never automatically completes a task."
+            )
+            if st.button("Start focus session", type="primary"):
+                ws.start_focus(project_id, selected)
+                st.rerun()
+        else:
+            st.info("No unfinished tasks. Review completion below.")
 
 
 def saved_timeline(snapshot: dict, assessment: dict) -> None:
@@ -825,69 +701,13 @@ def focus_history(snapshot: dict) -> None:
             )
 
 
-def companion_page(project_id: int) -> None:
-    ws = workspace()
-    reward = ws.companion(project_id)
-    prefs = preferences()
-    with st.container(key="pet_panel"):
-        eyebrow("A LITTLE PLACE TO CALL HOME")
-        st.subheader(f"Meet {prefs['pet_name']}")
-        room = st.segmented_control(
-            "Your companion’s home",
-            ["Inside", "Outside"],
-            default=prefs.get("room", "Inside"),
-            required=True,
-            key=f"room_{project_id}",
-        )
-        if room != prefs.get("room", "Inside"):
-            ws.save_settings({"room": room})
-        active = ws.active_focus()
-        state = "focusing" if active and active["project_id"] == project_id else "idle"
-        if st.session_state.get("pet_play_until", 0) > datetime.now().timestamp():
-            state = "session_finished" if state == "idle" else state
-        draw_pet(state, reward, room)
-        st.caption(
-            f"{len(reward['earned_tasks'])} small steps celebrated · {len(reward['earned_milestones'])} milestones built together"
-        )
-        treats, ball, bed = st.columns(3)
-        with treats:
-            if st.button(
-                f"Give a treat · {reward['treats']}", disabled=not reward["treats"], width="stretch"
-            ):
-                try:
-                    ws.feed_pet(project_id)
-                    st.session_state.pet_play_until = datetime.now().timestamp() + 15
-                    notice(f"A little snack. A very happy {prefs['pet_name']}.")
-                    st.rerun()
-                except (ValueError, sqlite3.Error) as error:
-                    display_error(error)
-        with ball:
-            if st.button(
-                "Play ball" if reward["ball"] else "Ball · locked",
-                disabled=not reward["ball"],
-                width="stretch",
-            ):
-                st.session_state.pet_play_until = datetime.now().timestamp() + 15
-                notice(f"{prefs['pet_name']} is ready for one more throw!")
-                st.rerun()
-        with bed:
-            st.button(
-                "Cozy bed · unlocked" if reward["bed"] else "Bed · locked",
-                disabled=True,
-                width="stretch",
-            )
-        st.caption(
-            "First-time task completion earns a treat; two different tasks unlock a ball. Milestones add a bed and new parts of your home. Earned items stay with you."
-        )
-
-
 def settings_page() -> None:
     prefs = preferences()
     with st.container(key="goal_panel"):
         eyebrow("YOUR WORKSPACE, YOUR PACE")
-        st.subheader("A companion that feels like yours")
+        st.subheader("Workspace preferences")
         with st.form("preferences"):
-            name = st.text_input("Companion name", prefs["pet_name"], max_chars=24)
+            name = prefs["pet_name"]
             tone = st.selectbox(
                 "Response style",
                 ["supportive", "direct"],
@@ -966,17 +786,26 @@ def settings_page() -> None:
         )
 
 
-def chat_panel(project_id: int | None) -> None:
+def chat_panel(project_id: int | None, read_only=False) -> None:
     ws = workspace()
     with st.container(key="chat_panel"):
         eyebrow("YOUR PROJECT AGENT")
-        st.subheader("Plan with Pawgress")
+        st.subheader(
+            f"Chat with {ws.snapshot(project_id)['pet']['name']}"
+            if project_id
+            else "Plan with Pawgress"
+        )
         st.caption("A clear next step, with a little company along the way.")
         conversation = st.container(height=380, border=False, key="chat_history", autoscroll=True)
         with conversation:
             history = ws.chat_history(project_id) if project_id else []
             if not history:
-                with st.chat_message("assistant", avatar=str(ROOT / "assets" / "logo.png")):
+                with st.chat_message(
+                    "assistant",
+                    avatar="🐱"
+                    if project_id and ws.snapshot(project_id)["pet"]["type"] == "cat"
+                    else "🐶",
+                ):
                     st.write(
                         "Tell me what’s on your mind—‘I’m stuck’, ‘I only have 20 minutes’, or a question about your project. English and 中文 are welcome."
                         if project_id
@@ -994,7 +823,9 @@ def chat_panel(project_id: int | None) -> None:
                 previous = message
                 with st.chat_message(
                     message["role"],
-                    avatar=str(ROOT / "assets" / "logo.png")
+                    avatar="🐱"
+                    if project_id and ws.snapshot(project_id)["pet"]["type"] == "cat"
+                    else "🐶"
                     if message["role"] == "assistant"
                     else None,
                 ):
@@ -1006,6 +837,9 @@ def chat_panel(project_id: int | None) -> None:
                             st.caption(
                                 "Partial answer · the model reached its output limit. Continue below if you need the rest."
                             )
+        if read_only:
+            st.caption("Archived project · saved conversation is read-only.")
+            return
         prompt = None
         retry = False
         if project_id:
@@ -1056,7 +890,12 @@ def chat_panel(project_id: int | None) -> None:
                     if not retry:
                         with st.chat_message("user"):
                             st.markdown(prompt)
-                    with st.chat_message("assistant", avatar=str(ROOT / "assets" / "logo.png")):
+                    with st.chat_message(
+                        "assistant",
+                        avatar="🐱"
+                        if project_id and ws.snapshot(project_id)["pet"]["type"] == "cat"
+                        else "🐶",
+                    ):
                         live_reply = st.empty()
                 reply_parts = []
                 last_render = [0.0]
@@ -1109,143 +948,611 @@ def chat_panel(project_id: int | None) -> None:
                 st.rerun()
 
 
-def sidebar(projects: list[dict]) -> int | None:
+def go_project(project_id):
+    st.session_state.pending_project = project_id
+    st.session_state.pending_nav = "Overview"
+    st.session_state.route = "project"
+    st.rerun()
+
+
+def home_page():
+    st.title("Small steps. A little company.")
+    st.write("Create an AI plan, make progress, and build a home with your companion.")
+    columns = st.columns(3)
+    for col, label, route in zip(
+        columns,
+        ["Create New Project", "Active Projects", "Archived Projects"],
+        ["create", "active", "archived"],
+    ):
+        if col.button(label, width="stretch"):
+            st.session_state.route = route
+            if route == "create":
+                st.session_state.setup_pet_name = random_pet_name()
+                st.session_state.setup_pet_type = "dog"
+            st.rerun()
+    with st.expander("How to use Pawgress"):
+        st.markdown(
+            "1. Create a project and choose a dog or cat.\n2. Review the AI plan and save it.\n3. Use Timeline & Focus to work and update tasks.\n4. Spend earned treat points in your pet’s house.\n5. Edit the plan in Project Settings.\n6. Review your completion summary and archive when finished."
+        )
+        st.caption(
+            "AI can suggest schedules and explain saved records. Review its suggestions; chat does not silently edit your project."
+        )
+
+
+def project_list(archived=False):
+    st.title("Archived Projects" if archived else "Active Projects")
+    projects = [p for p in workspace().list_projects() if p["archived"] == archived]
+    if not projects:
+        st.info("No projects here yet.")
+    for project in projects:
+        with st.container(border=True):
+            st.write(f"**{project['display_name']}**")
+            st.caption(
+                f"Deadline: {project['deadline']} · {'Read-only archive' if archived else 'Active'}"
+            )
+            if st.button("Open project", key=f"open_{project['id']}"):
+                go_project(project["id"])
+
+
+def overview_page(snapshot, assessment):
+    project = snapshot["project"]
+    st.title(project["display_name"])
+    st.caption(
+        f"Today: {local_today().isoformat()} · Deadline: {project['deadline']} · {snapshot['pet']['name']} the {snapshot['pet']['type']}"
+    )
+    st.write(project["goal"])
+    a, b, c = st.columns(3)
+    a.metric("Project completion", f"{assessment['percent_complete']}%")
+    b.metric("Tasks complete", f"{assessment['completed_tasks']}/{assessment['total_tasks']}")
+    b.caption("Each task counts equally.")
+    summary = workspace().completion_summary(project["id"])
+    c.metric("Milestones complete", f"{summary['milestones']}/{len(snapshot['milestones'])}")
+    c.caption(
+        f"{summary['milestones'] / len(snapshot['milestones']):.0%} of milestones"
+        if snapshot["milestones"]
+        else "No milestones yet"
+    )
+    st.progress(assessment["percent_complete"] / 100)
+    st.write(f"**{PROGRESS_LABELS[assessment['status']]}** — {assessment['reason']}")
+    phases = sorted(
+        snapshot["milestones"], key=lambda m: (m.get("start_date") or m["due_date"], m["id"])
+    )
+    current = next(
+        (
+            m
+            for m in phases
+            if not (owned := [t for t in snapshot["tasks"] if t["milestone_id"] == m["id"]])
+            or any(t["status"] != "done" for t in owned)
+        ),
+        None,
+    )
+    st.subheader("Current milestone")
+    if current:
+        owned = [t for t in snapshot["tasks"] if t["milestone_id"] == current["id"]]
+        ratio = sum(t["status"] == "done" for t in owned) / len(owned) if owned else 0
+        st.write(f"{current['title']} · {ratio:.0%} complete")
+        st.progress(ratio)
+        st.caption("Earliest unfinished milestone in the saved schedule.")
+    else:
+        st.write("All milestones complete.")
+    st.subheader("Upcoming and overdue tasks")
+    pending = sorted(
+        [t for t in snapshot["tasks"] if t["status"] != "done"], key=lambda t: t["due_date"]
+    )
+    for task in pending[:5]:
+        flag = "Overdue" if task["due_date"] < local_today().isoformat() else "Upcoming"
+        st.write(
+            f"**{flag}** · {task['title']} · {task['due_date']} · {STATUS_LABELS[task['status']]}"
+        )
+    st.subheader("Recently updated tasks")
+    recent = sorted(
+        snapshot["tasks"],
+        key=lambda t: snapshot["task_updates"].get(str(t["id"]), t.get("completed_at") or ""),
+        reverse=True,
+    )
+    shown = [
+        t for t in recent if snapshot["task_updates"].get(str(t["id"])) or t.get("completed_at")
+    ]
+    for task in shown[:5]:
+        st.write(f"{task['title']} · {STATUS_LABELS[task['status']]}")
+    if not shown:
+        st.caption("No task updates recorded yet.")
+    saved_timeline(snapshot, assessment)
+    focus_history(snapshot)
+    st.caption("Overview is read-only. Make changes in Timeline & Focus or Project Settings.")
+
+
+def save_task_status(project_id, task_id):
+    try:
+        workspace().update_task(
+            project_id, task_id, st.session_state[f"task_status_{project_id}_{task_id}"]
+        )
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        st.session_state.task_update_error = str(error)
+
+
+@st.fragment
+def execution_tasks(project_id):
+    ws = workspace()
+    snapshot = ws.snapshot(project_id)
+    tasks, phases = snapshot["tasks"], snapshot["milestones"]
+    names = {m["id"]: m["title"] for m in phases}
+    st.subheader("Tasks and milestones")
+    if error := st.session_state.pop("task_update_error", None):
+        st.error(error)
+    a, b = st.columns(2)
+    status = a.selectbox(
+        "Filter by status",
+        ["all", *STATUS_LABELS],
+        format_func=lambda x: "All statuses" if x == "all" else STATUS_LABELS[x],
+    )
+    milestone = b.selectbox(
+        "Filter by milestone",
+        [None, *names],
+        format_func=lambda x: "All milestones" if x is None else names[x],
+    )
+    due_filter = a.selectbox("Filter by deadline", ["Any date", "Today", "Next 7 days", "Overdue"])
+    order = b.selectbox("Sort tasks", ["Deadline", "Priority", "Completion status"])
+    today = local_today()
+
+    def visible(t):
+        days = (date.fromisoformat(t["due_date"]) - today).days
+        return (
+            (status == "all" or t["status"] == status)
+            and (milestone is None or t["milestone_id"] == milestone)
+            and (
+                due_filter == "Any date"
+                or (due_filter == "Today" and days == 0)
+                or (due_filter == "Next 7 days" and 0 <= days <= 7)
+                or (due_filter == "Overdue" and days < 0 and t["status"] != "done")
+            )
+        )
+
+    filtered = [t for t in tasks if visible(t)]
+    priority_rank = {"high": 0, "normal": 1, "low": 2}
+    filtered.sort(
+        key=lambda t: (
+            priority_rank[snapshot["priorities"].get(str(t["id"]), "normal")]
+            if order == "Priority"
+            else t["status"] == "done"
+            if order == "Completion status"
+            else t["due_date"],
+            t["due_date"],
+            t["id"],
+        )
+    )
+    if not filtered:
+        st.info("No tasks match these filters.")
+    for task in filtered:
+        with st.form(f"task_form_{task['id']}"):
+            st.write(f"**{task['title']}**")
+            st.caption(
+                f"{names[task['milestone_id']]} · {task['due_date']} · Priority: {snapshot['priorities'].get(str(task['id']), 'normal')}"
+            )
+            st.selectbox(
+                "Status",
+                list(STATUS_LABELS),
+                index=list(STATUS_LABELS).index(task["status"]),
+                format_func=STATUS_LABELS.get,
+                key=f"task_status_{project_id}_{task['id']}",
+            )
+            st.form_submit_button(
+                "Update",
+                key=f"update_{task['id']}",
+                on_click=save_task_status,
+                args=(project_id, task["id"]),
+            )
+    lookup = {t["id"]: t for t in filtered}
+    ids = st.multiselect(
+        "Select tasks for bulk update",
+        list(lookup),
+        format_func=lambda i: lookup[i]["title"],
+        key=f"bulk_ids_{project_id}",
+    )
+    new_status = st.selectbox(
+        "Bulk status",
+        ["done", "in_progress", "not_started"],
+        format_func=STATUS_LABELS.get,
+        key=f"bulk_status_{project_id}",
+    )
+    st.caption(f"{len(ids)} selected tasks will be changed. Only their saved IDs are affected.")
+    confirm = st.checkbox(
+        f"Confirm updating these {len(ids)} selected tasks.",
+        key=f"bulk_confirm_{project_id}_{','.join(map(str, sorted(ids)))}_{new_status}",
+    )
+    if st.button("Apply bulk update", disabled=not ids or not confirm):
+        ws.update_tasks(project_id, ids, new_status)
+        st.rerun()
+    st.caption(
+        "Milestone completion is calculated from its tasks. Completing a milestone below completes all its tasks."
+    )
+    mid = (
+        st.selectbox("Milestone to complete", list(names), format_func=names.get) if names else None
+    )
+    count = sum(t["milestone_id"] == mid for t in tasks) if mid is not None else 0
+    confirmed = st.checkbox(
+        f"Confirm completing all {count} tasks in this milestone.",
+        key=f"milestone_confirm_{project_id}_{mid}",
+    )
+    if st.button("Complete milestone", disabled=not count or not confirmed):
+        ws.complete_milestone(project_id, mid)
+        st.rerun()
+    assessment = ws.assessment(project_id, as_of=local_today())
+    st.write(
+        f"**Updated progress: {assessment['percent_complete']}% · {PROGRESS_LABELS[assessment['status']]}**"
+    )
+    st.caption(assessment["reason"])
+
+
+def house_page(project_id, read_only=False):
+    ws = workspace()
+    snapshot = ws.snapshot(project_id)
+    pet = snapshot["pet"]
+    reward = ws.companion(project_id)
+    st.title(f"{pet['name']}'s House")
+    st.caption(f"Your {pet['type']} companion · {reward['treats']} treat points available")
+    room = st.radio(
+        "Environment",
+        ["Inside", "Outside"],
+        index=["Inside", "Outside"].index(pet["room"]),
+        horizontal=True,
+        disabled=read_only,
+    )
+    if room != pet["room"] and not read_only:
+        ws.set_pet(project_id, room=room)
+    event = st.session_state.get(f"pet_event_{project_id}", {})
+    active = ws.active_focus()
+    focusing = active and active["project_id"] == project_id and not active.get("paused")
+    state = (
+        "session_finished"
+        if event.get("until", 0) > time.time()
+        else "focusing"
+        if focusing
+        else "idle"
+    )
+    upgrades = ws.pet_upgrades(project_id)
+    house_colors = ["#e3ebf3", "#c4ddcc", "#b9cbea", "#dbc5e6"]
+    border = house_colors[upgrades.get("house", 0)]
+    st.html(
+        f"<style>.st-key-pet_panel {{border: {2 + upgrades.get('house', 0) * 2}px solid {border}; border-radius:24px; padding:.5rem; background:{border}33;}}</style>"
+    )
+    with st.container(key="pet_panel"):
+        draw_pet(state, reward, room)
+        if upgrades:
+            st.caption(
+                f"Home level {upgrades.get('house', 0)} · Toy level {upgrades.get('toy', 0)} · Decorations {upgrades.get('decoration', 0)}"
+            )
+    if event.get("until", 0) > time.time():
+        st.success(event["message"])
+    st.write(
+        f"First-time tasks celebrated: **{len(reward['earned_tasks'])}** · Milestone achievements: **{len(reward['earned_milestones'])}**"
+    )
+    st.caption(
+        "One first-time task completion earns one treat point. Feed for one point, or save points for upgrades. Reopening a task never duplicates its reward. Earned unlocks are permanent for this project."
+    )
+    st.write(
+        f"Ball: {'Unlocked' if reward['ball'] else str(len(reward['earned_tasks'])) + '/2 tasks'} · Cozy bed: {'Unlocked' if reward['bed'] else 'Complete every task in one milestone'}"
+    )
+    a, b = st.columns(2)
+    if a.button("Give a treat", disabled=read_only or reward["treats"] < 1):
+        ws.feed_pet(project_id)
+        st.session_state[f"pet_event_{project_id}"] = {
+            "until": time.time() + 15,
+            "message": f"{pet['name']} enjoys a snack!",
+        }
+        st.rerun()
+    if b.button("Play together", disabled=read_only or not reward["ball"]):
+        st.session_state[f"pet_event_{project_id}"] = {
+            "until": time.time() + 15,
+            "message": f"{pet['name']} is ready to play!",
+        }
+        st.rerun()
+    upgrades = ws.pet_upgrades(project_id)
+    st.subheader("Make this home yours")
+    for item, cost in PET_SHOP.items():
+        level = upgrades.get(item, 0)
+        st.write(f"{item.title()} · level {level}/3 · next upgrade: {cost} treat points")
+        if st.button(
+            f"Upgrade {item}",
+            disabled=read_only or level >= 3 or reward["treats"] < cost,
+            key=f"buy_{project_id}_{item}",
+        ):
+            ws.buy_pet_item(project_id, item)
+            st.rerun()
+    st.html(
+        f'<div class="pg-upgrade-display" aria-label="Saved home upgrades">{"🧸" * upgrades.get("toy", 0)} {"🏡" * upgrades.get("house", 0)} {"🌿" * upgrades.get("decoration", 0)}</div>'
+    )
+
+
+def record_editor(project_id):
+    ws = workspace()
+    snapshot = ws.snapshot(project_id)
+    with st.expander("Add, edit, move or delete tasks and milestones"):
+        kind = st.radio("Record type", ["task", "milestone"], horizontal=True)
+        records = snapshot["tasks" if kind == "task" else "milestones"]
+        lookup = {r["id"]: r for r in records}
+        rid = st.selectbox(
+            "Record",
+            [None, *lookup],
+            format_func=lambda i: "Add new" if i is None else lookup[i]["title"],
+            key=f"record_{kind}_{project_id}",
+        )
+        record = lookup.get(rid, {})
+        with st.form(f"record_edit_{kind}_{rid}_{project_id}"):
+            title = st.text_input("Title", value=record.get("title", ""))
+            due = st.date_input(
+                "Due date",
+                value=date.fromisoformat(record.get("due_date", snapshot["project"]["deadline"])),
+                format="YYYY-MM-DD",
+            )
+            values = {"title": title, "due_date": due}
+            if kind == "milestone":
+                start = st.date_input(
+                    "Start date",
+                    value=date.fromisoformat(
+                        record.get("start_date")
+                        or snapshot["project"].get("start_date")
+                        or local_today().isoformat()
+                    ),
+                    format="YYYY-MM-DD",
+                )
+                reason = st.text_input("Timing reason", value=record.get("rationale") or "")
+                values.update(start_date=start, rationale=reason)
+            else:
+                phases = {m["id"]: m["title"] for m in snapshot["milestones"]}
+                options = list(phases)
+                mid = (
+                    st.selectbox(
+                        "Belongs to milestone",
+                        options,
+                        index=options.index(record["milestone_id"]) if record else 0,
+                        format_func=phases.get,
+                    )
+                    if options
+                    else None
+                )
+                priority = st.selectbox(
+                    "Priority",
+                    ["high", "normal", "low"],
+                    index=["high", "normal", "low"].index(
+                        snapshot["priorities"].get(str(rid), "normal")
+                    ),
+                )
+                values.update(milestone_id=mid, priority=priority)
+            save = st.form_submit_button("Save record")
+            confirmed = st.checkbox(
+                "Confirm permanent deletion, including affected task focus records. Earned rewards remain historical.",
+                disabled=rid is None,
+            )
+            remove = st.form_submit_button("Delete record", disabled=rid is None)
+        if save or remove:
+            if remove and not confirmed:
+                st.warning("Confirm deletion first.")
+            else:
+                ws.edit_record(project_id, kind, record_id=rid, delete=remove, **values)
+                st.rerun()
+
+
+def replanning_panel(project_id):
+    ws = workspace()
+    snapshot = ws.snapshot(project_id)
+    with st.expander("AI-assisted deadline replanning"):
+        st.caption(
+            "Manual edits are above. This alternative asks AI to propose dates for existing work. Completed task dates and IDs are preserved; nothing is applied until you approve."
+        )
+        deadline = st.date_input(
+            "Proposed project deadline",
+            value=date.fromisoformat(snapshot["project"]["deadline"]),
+            key=f"replan_deadline_{project_id}",
+            format="YYYY-MM-DD",
+        )
+        if st.button("Propose revised schedule"):
+            signature = ws.replan_signature(project_id)
+            prefs = preferences()
+            with st.spinner("Reviewing remaining work…"):
+                proposal = propose_replan(
+                    snapshot,
+                    deadline.isoformat(),
+                    model=prefs["model"],
+                    client=AgentClient(host=prefs["ollama_host"], timeout=180),
+                    as_of=local_today(),
+                )
+            st.session_state[f"replan_{project_id}"] = {
+                "proposal": proposal,
+                "signature": signature,
+            }
+        saved = st.session_state.get(f"replan_{project_id}")
+        if saved:
+            proposal = saved["proposal"]
+            st.write(proposal["explanation"])
+            by_id = {t["id"]: t for t in snapshot["tasks"]}
+            st.dataframe(
+                [
+                    {
+                        "Task": by_id[int(i)]["title"] if int(i) in by_id else "Removed task",
+                        "Current": by_id[int(i)]["due_date"] if int(i) in by_id else "—",
+                        "Proposed": due,
+                    }
+                    for i, due in proposal["task_dates"].items()
+                ],
+                hide_index=True,
+            )
+            st.write(f"Proposed project deadline: {proposal['deadline']}")
+            st.dataframe(
+                [
+                    {
+                        "Milestone": next(
+                            (m["title"] for m in snapshot["milestones"] if m["id"] == int(i)), i
+                        ),
+                        **dates,
+                    }
+                    for i, dates in proposal["milestone_dates"].items()
+                ],
+                hide_index=True,
+            )
+            approved = st.checkbox(
+                "I reviewed the revised dates and approve saving them.",
+                key=f"approve_replan_{project_id}",
+            )
+            if st.button("Apply revised schedule", disabled=not approved):
+                ws.apply_replan(project_id, proposal, saved["signature"])
+                st.session_state.pop(f"replan_{project_id}", None)
+                st.rerun()
+            if st.button("Reject proposal"):
+                st.session_state.pop(f"replan_{project_id}", None)
+                st.rerun()
+
+
+def completion_page(project_id, archived=False):
+    ws = workspace()
+    summary = ws.completion_summary(project_id)
+    snapshot = ws.snapshot(project_id)
+    pet = snapshot["pet"]
+    if not summary["complete"]:
+        st.info("Complete all tasks and milestones to see your celebration summary.")
+        return
+    st.title(f"You did it, together with {pet['name']}!")
+    draw_pet("session_finished", ws.companion(project_id), pet["room"])
+    st.html('<div class="pg-celebrate">✦ Every small step added up. ✦</div>')
+    a, b, c = st.columns(3)
+    a.metric("Completion", "100%")
+    b.metric("Tasks complete", summary["tasks"])
+    c.metric("Milestones complete", summary["milestones"])
+    st.write(f"Recorded focus: **{duration(summary['focus_seconds'])}** (minutes:seconds)")
+    st.write(
+        f"Started: **{summary['start_date']}** · Completed: **{summary['completed_at'][:10] if summary['completed_at'] else 'Not recorded in this legacy project'}**"
+    )
+    if not archived:
+        confirm = st.checkbox("Archive this completed project and keep its records read-only.")
+        if st.button("Archive project", disabled=not confirm):
+            ws.archive_project(project_id)
+            st.session_state.route = "archived"
+            st.rerun()
+    else:
+        st.info("Archived · records, focus history, conversation and pet progress are preserved.")
+
+
+def sidebar(projects):
     if "pending_project" in st.session_state:
         st.session_state.project_picker = st.session_state.pop("pending_project")
-        if st.session_state.project_picker is not None:
-            st.session_state.pop("creating_project", None)
     if "pending_nav" in st.session_state:
         st.session_state.navigation = st.session_state.pop("pending_nav")
-    lookup = {p["id"]: p for p in projects}
-    options = [None, *lookup]
-    if "project_picker" not in st.session_state:
-        st.session_state.project_picker = projects[0]["id"] if projects else None
-    if st.session_state.project_picker not in options:
+    ids = {p["id"]: p for p in projects}
+    if st.session_state.get("project_picker") not in ids:
         st.session_state.project_picker = None
+    selected = st.session_state.project_picker
     with st.sidebar:
-        st.html(f'<div class="pg-brand"><img src="{asset("logo.png")}" alt="">pawgress</div>')
-        st.radio(
-            "Your space",
-            ["Overview", "Timeline", "Edit project", "My companion", "Settings"],
-            key="navigation",
-            label_visibility="collapsed",
-        )
-        st.divider()
-        eyebrow("YOUR PROJECTS")
-        empty_label = (
-            "Example preview"
-            if not projects and not st.session_state.get("creating_project")
-            else "New project"
-        )
-        selected = st.selectbox(
-            "Project",
-            options,
-            format_func=lambda value: (
-                empty_label if value is None else lookup[value]["display_name"]
-            ),
-            key="project_picker",
-            placeholder=empty_label,
-            disabled="draft" in st.session_state,
-            label_visibility="collapsed",
-        )
-        if st.button(
-            "New project",
-            width="stretch",
-            icon=":material/add:",
-            disabled="draft" in st.session_state,
-        ):
-            st.session_state.creating_project = True
-            st.session_state.pending_project = None
-            st.session_state.pending_nav = "Overview"
+        st.markdown("## 🐾 Pawgress")
+        if st.button("Home"):
+            st.session_state.route = "home"
+            st.session_state.pop("draft", None)
             st.rerun()
-        if st.button(
-            "Edit selected project",
-            width="stretch",
-            icon=":material/edit:",
-            disabled=selected is None or "draft" in st.session_state,
-        ):
-            st.session_state.pending_nav = "Edit project"
-            st.rerun()
+        if selected is not None:
+            chosen = st.selectbox(
+                "Open project",
+                list(ids),
+                key="project_switch",
+                index=list(ids).index(selected),
+                format_func=lambda i: (
+                    ids[i]["display_name"] + (" · archived" if ids[i]["archived"] else "")
+                ),
+            )
+            if chosen != selected:
+                go_project(chosen)
+            pet = workspace().snapshot(selected)["pet"]
+            options = ["Overview", "Timeline & Focus", f"{pet['name']}'s House", "Project Settings"]
+            if st.session_state.get("navigation") not in options:
+                st.session_state.navigation = "Overview"
+            st.radio("Project sections", options, key="navigation")
+            if workspace().completion_summary(selected)["complete"] and st.button(
+                "View completion summary"
+            ):
+                st.session_state.route = "celebrate"
+                st.rerun()
         active = workspace().active_focus()
         if active:
-            st.caption("A focus session is running. Your timer survives page refreshes.")
-            if selected != active["project_id"] and st.button("Return to focus"):
+            st.caption("Your focus timer persists across navigation and refreshes.")
+            if st.button("Return to active focus"):
+                st.session_state.pending_nav = "Timeline & Focus"
                 st.session_state.pending_project = active["project_id"]
-                st.session_state.pending_nav = "Overview"
+                st.session_state.route = "project"
                 st.rerun()
-        st.divider()
-        st.caption("Little steps make a home.")
-        st.caption("A project agent for your plans, progress and next steps.")
+        with st.expander("Help"):
+            st.write(
+                "Overview summarizes. Timeline & Focus is for work and task updates. Your pet’s house has rewards. Project Settings manages the plan and preferences."
+            )
     return selected
 
 
-def main() -> None:
-    st.set_page_config(
-        page_title="Pawgress · Your project agent",
-        page_icon=str(ROOT / "assets" / "logo.png"),
-        layout="wide",
-        initial_sidebar_state="auto",
-    )
+def main():
+    st.set_page_config(page_title="Pawgress · Project companion", page_icon="🐾", layout="wide")
     st.html(f"<style>{(ROOT / 'assets' / 'theme.css').read_text()}</style>")
+    st.session_state.setdefault("route", "home")
     try:
         ws = workspace()
-        projects = ws.list_projects()
-        selected = sidebar(projects)
-        navigation = st.session_state.navigation
-        title = {
-            "Overview": "Your next step, made clear.",
-            "Timeline": "A clear path, with room to grow.",
-            "Edit project": "Make this project work for you.",
-            "My companion": "A little place to call home.",
-            "Settings": "Your workspace, your pace.",
-        }[navigation]
-        eyebrow("YOUR WORKSPACE")
-        st.title(title)
-        st.caption("Your project agent for clear plans, focused work and steady progress.")
-        if text := st.session_state.pop("notice", None):
-            st.success(text)
-        main_column, chat_column = st.columns([2.2, 1], gap="large")
-        with main_column:
-            if "draft" in st.session_state:
-                review_plan()
-            elif navigation == "Settings":
-                settings_page()
-            elif selected is None:
-                if projects or st.session_state.get("creating_project"):
-                    if not projects and st.button("Back to preview", icon=":material/arrow_back:"):
-                        st.session_state.pop("creating_project", None)
-                        st.rerun()
-                    goal_form()
+        selected = sidebar(ws.list_projects())
+        route = st.session_state.route
+        if message := st.session_state.pop("notice", None):
+            st.success(message)
+        if "draft" in st.session_state:
+            review_plan()
+        elif route == "home":
+            home_page()
+        elif route in {"active", "archived"}:
+            project_list(route == "archived")
+        elif route == "create":
+            goal_form()
+        elif selected is not None:
+            snapshot = ws.snapshot(selected)
+            archived = snapshot["project"]["archived"]
+            main_col, chat_col = st.columns([2.2, 1], gap="large")
+            with main_col:
+                nav = st.session_state.navigation
+                if route == "celebrate":
+                    completion_page(selected, archived)
+                elif nav == "Overview":
+                    overview_page(snapshot, ws.assessment(selected, as_of=local_today()))
+                    if ws.completion_summary(selected)["complete"]:
+                        st.info(
+                            "Project complete. Open View completion summary in the sidebar when ready."
+                        )
+                elif nav == "Timeline & Focus":
+                    if archived:
+                        saved_timeline(snapshot, ws.assessment(selected, as_of=local_today()))
+                    else:
+                        focus_panel(selected)
+                        execution_tasks(selected)
+                    focus_history(ws.snapshot(selected))
+                elif nav == "Project Settings":
+                    if archived:
+                        st.info("Archived projects are read-only.")
+                    else:
+                        st.title("Project Settings")
+                        manage_project(snapshot, expanded=True)
+                        pet_name = st.text_input(
+                            "This project's pet name",
+                            snapshot["pet"]["name"],
+                            key=f"pet_name_{selected}",
+                            max_chars=24,
+                        )
+                        if st.button("Save pet name"):
+                            ws.set_pet(selected, name=pet_name)
+                            st.rerun()
+                        record_editor(selected)
+                        replanning_panel(selected)
+                        with st.expander("Workspace preferences and model connection"):
+                            settings_page()
                 else:
-                    welcome_preview()
-            else:
-                snapshot = ws.snapshot(selected)
-                manage_project(snapshot, expanded=navigation == "Edit project")
-                assessment = ws.assessment(selected, as_of=local_today())
-                if navigation == "Edit project":
-                    st.caption(
-                        "Your saved work stays in this project. Use Overview or Timeline to return after editing."
-                    )
-                elif navigation == "Overview":
-                    project_summary(snapshot, assessment)
-                    task_panel(snapshot)
-                    focus_panel(selected)
-                    saved_timeline(snapshot, assessment)
-                    focus_history(snapshot)
-                elif navigation == "Timeline":
-                    saved_timeline(snapshot, assessment)
-                    task_panel(snapshot, all_tasks=True)
-                    focus_history(snapshot)
-                else:
-                    companion_page(selected)
-                    saved_timeline(snapshot, assessment)
-        with chat_column:
-            chat_panel(selected)
-    except (ValueError, KeyError, sqlite3.Error, ZoneInfoNotFoundError) as error:
+                    house_page(selected, archived)
+            with chat_col:
+                with st.container(key="persistent_chat"):
+                    with st.expander("Project assistant", expanded=True):
+                        chat_panel(selected, read_only=archived)
+        else:
+            home_page()
+    except (ValueError, KeyError, sqlite3.Error, ZoneInfoNotFoundError, ModelError) as error:
         display_error(error)
-        st.caption(
-            "Your saved data has not been reset. Check your local database and configuration, then refresh."
-        )
+        st.caption("Your saved workspace has not been reset. Correct the input or return Home.")
 
 
 if __name__ == "__main__":

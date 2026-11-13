@@ -1,250 +1,237 @@
-"""Click-through checks with real SQLite; model calls are explicitly stubbed offline."""
+"""Full revised workflow against actual SQLite; AI generation is explicitly stubbed."""
 
-import time
+import json
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-import agent
 import planner
-from tests.helpers import button, run_app
-from ui_backend import Workspace
+from agent import ask_project_agent
+from tests.helpers import button, navigate, run_app
+from ui_backend import SAFE_PET_NAMES, Workspace
 
 
 @pytest.fixture
-def workspace(monkeypatch, tmp_path):
-    path = tmp_path / "app.sqlite3"
-    monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
-    monkeypatch.setenv("PAWGRESS_TIMEZONE", "America/Los_Angeles")
-    return Workspace(path)
+def workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAWGRESS_DB_PATH", str(tmp_path / "workflow.sqlite3"))
+    return Workspace(tmp_path / "workflow.sqlite3")
 
 
-def scenes(app):
-    return [item.value for item in app.get("html") if "data-pet-state=" in item.value]
+def create_project(ws, pet_type="dog", name="Mochi"):
+    start = date.today()
+    due = (start + timedelta(days=12)).isoformat()
+    return ws.save_plan(
+        "Run a campaign",
+        due,
+        {
+            "milestones": [
+                {
+                    "title": "Launch",
+                    "start_date": start.isoformat(),
+                    "due_date": due,
+                    "rationale": "Research and launch",
+                    "tasks": [
+                        {"title": "Research", "due_date": due},
+                        {"title": "Publish", "due_date": due},
+                    ],
+                }
+            ]
+        },
+        title="Campaign",
+        start_date=start,
+        pet_type=pet_type,
+        pet_name=name,
+    )
 
 
-def save_example(app):
-    button(app, "Explore with an example").click().run()
-    assert not app.exception
-    app.checkbox[0].check()
-    button(app, "Save plan").click().run()
-    assert not app.exception
-
-
-def test_saved_journey_status_focus_and_refresh_use_real_database(workspace):
+def test_saved_project_has_readonly_overview_and_all_four_sections(workspace):
+    pid = create_project(workspace)
     app = run_app()
-    save_example(app)
-    saved = workspace.list_projects()
-    assert len(saved) == 1
-    project_id = saved[0]["id"]
-    snapshot = workspace.snapshot(project_id)
-    assert len(snapshot["milestones"]) == 3
-    assert len(snapshot["tasks"]) == 6
-    assert saved[0]["display_name"] == "Website launch"
-    assert saved[0]["plan_source"] == "example"
-    assert any(item.value == "Saved timeline" for item in app.subheader)
-    assert all('data-pet-state="idle"' in html for html in scenes(app))
-
-    task_id = snapshot["tasks"][0]["id"]
-    app.selectbox(key=f"task_status_{project_id}_{task_id}").select("blocked")
-    app.button(key=f"update_{task_id}").click().run()
+    assert not app.date_input
+    assert not any(
+        b.label in {"Update", "Save project changes", "Start focus session"} for b in app.button
+    )
+    assert app.radio(key="navigation").options == [
+        "Overview",
+        "Timeline & Focus",
+        "Mochi's House",
+        "Project Settings",
+    ]
+    assert len(app.chat_input) == 1
+    navigate(app, "Timeline & Focus")
+    assert button(app, "Start focus session")
+    task = workspace.snapshot(pid)["tasks"][0]
+    app.selectbox(key=f"task_status_{pid}_{task['id']}").select("done")
+    app.button(key=f"update_{task['id']}").click().run()
     assert not app.exception
-    assert workspace.snapshot(project_id)["tasks"][0]["status"] == "blocked"
-    assert workspace.assessment(project_id)["status"] == "at_risk"
-
-    button(app, "Start focus session").click().run()
+    assert workspace.assessment(pid)["completed_tasks"] == 1
+    navigate(app, "Overview")
+    assert not app.date_input
+    assert workspace.companion(pid)["treats"] == 1
+    navigate(app, "Mochi's House")
+    button(app, "Give a treat").click().run()
     assert not app.exception
-    active = workspace.active_focus()
-    assert active["task_id"] == task_id
-    assert any('data-pet-state="focusing"' in html for html in scenes(app))
-
-    # A new Streamlit session must recover the actual persisted timer.
-    app = run_app()
-    assert workspace.active_focus() == active
-    assert any('data-pet-state="focusing"' in html for html in scenes(app))
-    time.sleep(1.05)
-    app.run()
-    assert not button(app, "End focus session").disabled
-    button(app, "End focus session").click().run()
-    assert not app.exception
-    assert workspace.active_focus() is None
-    finished = workspace.snapshot(project_id)
-    assert len(finished["focus_sessions"]) == 1
-    assert finished["focus_sessions"][0]["duration_seconds"] >= 1
-    assert finished["tasks"][0]["status"] == "blocked"
-    assert workspace.assessment(project_id)["completed_tasks"] == 0
-    assert workspace.companion(project_id)["treats"] == 0
-    assert any('data-pet-state="session_finished"' in html for html in scenes(app))
-
-    app.run()
-    assert len(workspace.list_projects()) == 1
-    assert len(workspace.snapshot(project_id)["focus_sessions"]) == 1
-    button(app, "Back to idle").click().run()
-    assert all('data-pet-state="idle"' in html for html in scenes(app))
-
-    # Completion is an explicit action, separate from ending focus.
-    app.selectbox(key=f"task_status_{project_id}_{task_id}").select("done")
-    app.button(key=f"update_{task_id}").click().run()
-    assert not app.exception
-    assert workspace.assessment(project_id)["completed_tasks"] == 1
-    assert workspace.companion(project_id)["treats"] == 1
-    reloaded = run_app()
-    assert reloaded.selectbox(key="project_picker").value == project_id
-    assert workspace.snapshot(project_id)["tasks"][0]["status"] == "done"
-    assert len(workspace.snapshot(project_id)["focus_sessions"]) == 1
+    assert workspace.companion(pid)["treats"] == 0
+    navigate(app, "Project Settings")
+    assert button(app, "Save project changes")
+    assert len(app.chat_input) == 1
 
 
-def test_review_requires_approval_and_rejects_dates_without_losing_draft(workspace):
-    app = run_app()
-    button(app, "Explore with an example").click().run()
-    token = app.session_state.draft["token"]
-    original_date = app.date_input(key=f"m_due_{token}_0").value
-    assert not workspace.list_projects()
-    assert app.info[0].value.startswith("Example plan")
-
-    button(app, "Save plan").click().run()
-    assert not app.exception
-    assert app.warning[0].value == "Review the plan and check the confirmation before saving."
-    assert not workspace.list_projects()
-
-    # The milestone date cannot precede the tasks already in the review table.
-    app.date_input(key=f"m_due_{token}_0").set_value(original_date - timedelta(days=1))
-    app.checkbox[0].check()
-    button(app, "Save plan").click().run()
-    assert not app.exception
-    assert any("after its milestone" in item.value for item in app.error)
-    assert app.session_state.draft["token"] == token
-    assert app.date_input(key=f"m_due_{token}_0").value == original_date - timedelta(days=1)
-    assert not workspace.list_projects()
-
-    app.date_input(key=f"m_due_{token}_0").set_value(original_date)
-    button(app, "Save plan").click().run()
-    assert not app.exception
-    assert len(workspace.list_projects()) == 1
-    app.run()
-    assert len(workspace.list_projects()) == 1
+def test_focus_pause_resume_saves_active_seconds_and_task_update_is_separate(workspace):
+    pid = create_project(workspace)
+    tid = workspace.snapshot(pid)["tasks"][0]["id"]
+    start = datetime.now(timezone.utc)
+    active = workspace.start_focus(pid, tid, now=start)
+    workspace.pause_focus(active["token"], now=start + timedelta(seconds=20))
+    assert workspace.focus_elapsed(workspace.active_focus(), start + timedelta(seconds=120)) == 20
+    workspace.pause_focus(active["token"], resume=True, now=start + timedelta(seconds=120))
+    session = workspace.finish_focus(active["token"], now=start + timedelta(seconds=134))
+    assert session["duration_seconds"] == 34
+    assert workspace.finish_focus(active["token"])["id"] == session["id"]
+    assert workspace.snapshot(pid)["tasks"][0]["status"] == "not_started"
+    context = workspace.schedule_reader(str(pid))
+    assert context["recorded_focus_seconds"] == 34
+    assert len(context["focus_sessions"]) == 1
 
 
-def test_model_outage_preserves_goal_and_does_not_invent_a_plan(workspace, monkeypatch):
-    calls = []
-
-    def unavailable_model(goal, deadline, **kwargs):
-        calls.append((goal, deadline))
-        raise ConnectionError("Offline test: model unavailable")
-
-    monkeypatch.setattr(planner, "generate_plan", unavailable_model)
-    app = run_app()
-    button(app, "New project").click().run()
-    app.text_input(key="goal_title").set_value("Launch the portfolio")
-    app.text_area(key="goal_text").set_value("Publish a portfolio with three case studies.")
-    deadline = date.today() + timedelta(days=30)
-    app.date_input(key="goal_deadline").set_value(deadline)
-    button(app, "Generate plan").click().run()
-
-    assert not app.exception
-    assert len(calls) == 1
-    assert calls[0][1] == deadline.isoformat()
-    assert app.text_input(key="goal_title").value == "Launch the portfolio"
-    assert app.text_area(key="goal_text").value == "Publish a portfolio with three case studies."
-    assert app.date_input(key="goal_deadline").value == deadline
-    assert any("couldn’t reach the local model" in item.value for item in app.error)
-    assert "draft" not in app.session_state
-    assert not workspace.list_projects()
+def test_bulk_is_atomic_and_never_updates_another_project(workspace):
+    first = create_project(workspace)
+    second = create_project(workspace, "cat", "Coco")
+    ids = [t["id"] for t in workspace.snapshot(first)["tasks"]]
+    foreign = workspace.snapshot(second)["tasks"][0]["id"]
+    with pytest.raises(KeyError):
+        workspace.update_tasks(first, [ids[0], foreign], "done")
+    assert workspace.assessment(first)["completed_tasks"] == 0
+    workspace.update_tasks(first, ids, "done")
+    assert workspace.assessment(first)["percent_complete"] == 100
+    assert workspace.assessment(second)["completed_tasks"] == 0
+    assert workspace.companion(first)["treats"] == 2
+    workspace.update_tasks(first, ids, "not_started")
+    workspace.update_tasks(first, ids, "done")
+    assert workspace.companion(first)["treats"] == 2
 
 
-def test_generated_plan_is_reviewed_before_save(workspace, monkeypatch):
-    calls = []
-    due = (date.today() + timedelta(days=10)).isoformat()
-    test_plan = {
-        "milestones": [
-            {
-                "title": "Prepare the launch",
-                "due_date": due,
-                "tasks": [{"title": "Write the launch page", "due_date": due}],
+def test_crud_move_delete_focus_and_empty_milestone(workspace):
+    pid = create_project(workspace)
+    snap = workspace.snapshot(pid)
+    due = snap["project"]["deadline"]
+    mid = workspace.edit_record(
+        pid, "milestone", title="Review", due_date=due, start_date=date.today()
+    )
+    tid = workspace.edit_record(
+        pid, "task", title="Review metrics", due_date=due, milestone_id=mid, priority="high"
+    )
+    workspace.edit_record(
+        pid, "task", record_id=tid, milestone_id=snap["milestones"][0]["id"], priority="low"
+    )
+    assert (
+        next(t for t in workspace.snapshot(pid)["tasks"] if t["id"] == tid)["milestone_id"]
+        == snap["milestones"][0]["id"]
+    )
+    active = workspace.start_focus(pid, tid)
+    with pytest.raises(ValueError, match="End"):
+        workspace.edit_record(pid, "task", record_id=tid, delete=True)
+    workspace.finish_focus(active["token"], now=datetime.now(timezone.utc) + timedelta(seconds=2))
+    workspace.edit_record(pid, "task", record_id=tid, delete=True)
+    workspace.update_project(pid, title="Revised", deadline=due)
+    assert not workspace.completion_summary(pid)["complete"]
+    workspace.edit_record(pid, "milestone", record_id=mid, delete=True)
+    assert len(workspace.snapshot(pid)["milestones"]) == 1
+
+
+def test_invalid_crud_rolls_back_and_does_not_overwrite(workspace):
+    pid = create_project(workspace)
+    before = workspace.snapshot(pid)
+    with pytest.raises(ValueError):
+        workspace.edit_record(
+            pid,
+            "task",
+            title="Outside",
+            due_date="2099-12-31",
+            milestone_id=before["milestones"][0]["id"],
+        )
+    assert workspace.snapshot(pid) == before
+
+
+def test_pet_is_per_project_safe_names_and_purchases_persist(workspace):
+    first = create_project(workspace, "cat", "Coco")
+    second = create_project(workspace, "dog", "Maple")
+    workspace.set_pet(first, name="Olive", room="Outside")
+    assert workspace.snapshot(second)["pet"]["name"] == "Maple"
+    workspace.complete_milestone(first, workspace.snapshot(first)["milestones"][0]["id"])
+    assert workspace.companion(first)["bed"]
+    workspace.buy_pet_item(first, "decoration")
+    assert workspace.pet_upgrades(first)["decoration"] == 1
+    assert Workspace(workspace.path).snapshot(first)["pet"]["type"] == "cat"
+    assert len(SAFE_PET_NAMES) > 3
+
+
+def test_completion_archive_is_readonly_and_project_isolation(workspace):
+    pid = create_project(workspace)
+    second = create_project(workspace)
+    snap = workspace.snapshot(pid)
+    with pytest.raises(ValueError):
+        workspace.archive_project(pid)
+    workspace.complete_milestone(pid, snap["milestones"][0]["id"])
+    assert workspace.completion_summary(pid)["complete"]
+    workspace.archive_project(pid)
+    for operation in [
+        lambda: workspace.update_task(pid, snap["tasks"][0]["id"], "not_started"),
+        lambda: workspace.set_pet(pid, name="Changed"),
+        lambda: workspace.edit_record(pid, "task", record_id=snap["tasks"][0]["id"], delete=True),
+        lambda: workspace.update_project(pid, title="Changed"),
+    ]:
+        with pytest.raises(ValueError, match="read-only"):
+            operation()
+    assert not workspace.snapshot(second)["project"]["archived"]
+    assert len(workspace.snapshot(pid)["tasks"]) == 2
+
+
+def test_date_replan_preserves_ids_completion_focus_and_rejects_stale_preview(workspace):
+    pid = create_project(workspace)
+    snap = workspace.snapshot(pid)
+    first, second = snap["tasks"]
+    workspace.update_task(pid, first["id"], "done")
+    signature = workspace.replan_signature(pid)
+    proposal = {
+        "deadline": snap["project"]["deadline"],
+        "task_dates": {str(second["id"]): snap["project"]["deadline"]},
+        "milestone_dates": {
+            str(snap["milestones"][0]["id"]): {
+                "start_date": date.today().isoformat(),
+                "due_date": snap["project"]["deadline"],
             }
-        ]
+        },
     }
-
-    def deterministic_test_model(goal, deadline, **kwargs):
-        calls.append((goal, deadline, kwargs))
-        return planner.validate_plan(test_plan, deadline)
-
-    monkeypatch.setattr(planner, "generate_plan", deterministic_test_model)
-    app = run_app()
-    button(app, "New project").click().run()
-    app.text_input(key="goal_title").set_value("Independent product launch")
-    app.text_area(key="goal_text").set_value("Launch my independent product.")
-    button(app, "Generate plan").click().run()
-    assert not app.exception
-    assert len(calls) == 1
-    assert calls[0][0] == "Launch my independent product."
-    assert calls[0][2]["start_date"] >= date.today().isoformat()
-    assert app.session_state.draft["source"] == "ai"
-    assert not workspace.list_projects()
-    assert any("Check the steps and dates before saving" in item.value for item in app.caption)
-
-    app.checkbox[0].check()
-    button(app, "Save plan").click().run()
-    assert not app.exception
-    project = workspace.list_projects()[0]
-    snapshot = workspace.snapshot(project["id"])
-    assert project["display_name"] == "Independent product launch"
-    assert project["plan_source"] == "ai"
-    assert snapshot["project"]["goal"] == "Launch my independent product."
-    assert snapshot["tasks"][0]["title"] == "Write the launch page"
-    assert snapshot["tasks"][0]["status"] == "not_started"
-    assert len(calls) == 1
+    before = workspace.snapshot(pid)
+    workspace.apply_replan(pid, proposal, signature)
+    assert workspace.snapshot(pid)["tasks"][0]["completed_at"] == before["tasks"][0]["completed_at"]
+    signature = workspace.replan_signature(pid)
+    workspace.update_task(pid, second["id"], "in_progress")
+    with pytest.raises(ValueError, match="changed since preview"):
+        workspace.apply_replan(pid, proposal, signature)
 
 
-def test_chat_retry_reads_saved_data_without_duplicate_message_or_schedule_change(
-    workspace, monkeypatch
-):
-    calls = []
+def test_project_switch_and_chat_receive_fresh_task_and_focus_facts(workspace):
+    pid = create_project(workspace)
+    task = workspace.snapshot(pid)["tasks"][0]
+    requests = []
 
-    def deterministic_test_agent(project_id, prompt, *, schedule_reader, **kwargs):
-        snapshot = schedule_reader(project_id)
-        calls.append(snapshot)
-        if len(calls) == 1:
-            raise agent.AgentError(
-                "model_unavailable", "Offline test: model unavailable. Please retry."
-            )
-        return {
-            "answer": "Your saved task needs attention because it is blocked.",
-            "activity": [{"event": "tool_result", "data_source": snapshot["data_source"]}],
-            "model": "offline-test-stub",
-            "elapsed_seconds": 0,
-        }
+    class Client:
+        last_metrics = {}
 
-    monkeypatch.setattr(agent, "ask_project_agent", deterministic_test_agent)
-    app = run_app()
-    save_example(app)
-    project_id = workspace.list_projects()[0]["id"]
-    task_id = workspace.snapshot(project_id)["tasks"][0]["id"]
-    app.selectbox(key=f"task_status_{project_id}_{task_id}").select("blocked")
-    app.button(key=f"update_{task_id}").click().run()
-    before = workspace.snapshot(project_id)
+        def chat(self, **kwargs):
+            requests.append(kwargs)
+            return {"content": json.dumps({"answer": "A direct answer."})}
 
-    button(app, "Progress").click().run()
-    assert not app.exception
-    assert len(calls) == 1
-    assert calls[0]["data_source"] == "team_database"
-    assert "blocked" in calls[0]["reason"]
-    assert len(workspace.chat_history(project_id)) == 1
-    assert any("Offline test: model unavailable" in item.value for item in app.warning)
-
-    button(app, "Retry last message").click().run()
-    assert not app.exception
-    history = workspace.chat_history(project_id)
-    assert [message["role"] for message in history] == ["user", "assistant"]
-    assert history[0]["content"] == "Am I on track?"
-    assert history[1]["activity"]["model"] == "offline-test-stub"
-    assert len(calls) == 2
-    assert not app.warning
-    assert workspace.snapshot(project_id) == before
-    restarted = run_app()
-    assert any("blocked" in item.value for item in restarted.markdown)
-    assert len(workspace.chat_history(project_id)) == 2
+    workspace.update_task(pid, task["id"], "done")
+    ask_project_agent(
+        str(pid), "What is the status?", schedule_reader=workspace.schedule_reader, client=Client()
+    )
+    request = requests[0]["messages"][0]["content"]
+    assert '"status":"done"' in request
+    assert '"focus_sessions":[]' in request
 
 
 def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal(monkeypatch):
@@ -290,67 +277,6 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
         assert task["properties"]["day"]["minimum"] == 1
 
 
-def test_status_cycles_and_project_switch_keep_chat_and_focus_isolated(workspace):
-    due = (date.today() + timedelta(days=10)).isoformat()
-    ids = []
-    for name in ("Alpha", "Beta"):
-        project_id = workspace.save_plan(
-            f"Launch {name}",
-            due,
-            {
-                "milestones": [
-                    {
-                        "title": f"Prepare {name}",
-                        "due_date": due,
-                        "tasks": [{"title": f"Design {name}", "due_date": due}],
-                    }
-                ]
-            },
-            title=name,
-            source="example",
-            draft_token=name,
-        )
-        workspace.append_chat(project_id, "user", f"Private update for {name} only.")
-        ids.append(project_id)
-    alpha, beta = ids
-    task_id = workspace.snapshot(alpha)["tasks"][0]["id"]
-    app = run_app()
-    app.selectbox(key="project_picker").select(alpha).run()
-    status_key = f"task_status_{alpha}_{task_id}"
-    for status in ("blocked", "not_started", "in_progress"):
-        app.selectbox(key=status_key).select(status)
-        app.button(key=f"update_{task_id}").click().run()
-        assert not app.exception
-        assert app.selectbox(key=status_key).value == status
-        assert workspace.snapshot(alpha)["tasks"][0]["status"] == status
-
-    workspace.update_task(alpha, task_id, "blocked")
-    app.run()
-    assert app.selectbox(key=status_key).value == "blocked"
-    app.selectbox(key=status_key).select("in_progress").run()
-    assert workspace.snapshot(alpha)["tasks"][0]["status"] == "blocked"
-    assert app.selectbox(key=status_key).value == "in_progress"
-    app.button(key=f"update_{task_id}").click().run()
-    assert workspace.snapshot(alpha)["tasks"][0]["status"] == "in_progress"
-
-    button(app, "Start focus session").click().run()
-    active = workspace.active_focus()
-    app.selectbox(key="project_picker").select(beta).run()
-    assert not app.exception
-    displayed = [item.value for item in app.markdown]
-    assert "Private update for Beta only." in displayed
-    assert "Private update for Alpha only." not in displayed
-    assert app.chat_input[0].key == f"chat_input_{beta}"
-    assert workspace.active_focus() == active
-    assert all('data-pet-state="idle"' in html for html in scenes(app))
-    assert any("another project" in item.value for item in app.info)
-    assert not any(item.label == "Start focus session" for item in app.button)
-    button(app, "Return to focus").click().run()
-    assert app.selectbox(key="project_picker").value == alpha
-    assert any('data-pet-state="focusing"' in html for html in scenes(app))
-    assert workspace.active_focus() == active
-
-
 def test_planning_start_day_respects_both_server_and_user_calendar(monkeypatch):
     import app as app_module
 
@@ -366,3 +292,71 @@ def test_planning_start_day_respects_both_server_and_user_calendar(monkeypatch):
     ):
         monkeypatch.setattr(app_module, "local_today", lambda day=user_day: day)
         assert app_module.planning_start_day() == earliest
+
+
+def test_focus_ui_pause_resume_and_confirm_task_status(workspace):
+    pid = create_project(workspace)
+    task = workspace.snapshot(pid)["tasks"][0]
+    active = workspace.start_focus(
+        pid, task["id"], now=datetime.now(timezone.utc) - timedelta(seconds=10)
+    )
+    app = run_app()
+    navigate(app, "Timeline & Focus")
+    button(app, "Pause focus").click().run()
+    assert not app.exception
+    assert workspace.active_focus()["paused"]
+    button(app, "Resume focus").click().run()
+    assert not workspace.active_focus()["paused"]
+    button(app, "End focus session").click().run()
+    assert not app.exception
+    assert workspace.snapshot(pid)["tasks"][0]["status"] == "not_started"
+    app.radio(key="focus_finish_choice").set_value("Mark as Completed")
+    button(app, "Confirm session result").click().run()
+    assert not app.exception
+    assert workspace.snapshot(pid)["tasks"][0]["status"] == "done"
+    assert len(workspace.snapshot(pid)["focus_sessions"]) == 1
+    assert workspace.finish_focus(active["token"])["duration_seconds"] >= 10
+
+
+def test_model_replan_is_preview_only_then_explicit_apply(workspace):
+    from planner import propose_replan
+
+    pid = create_project(workspace)
+    snapshot = workspace.snapshot(pid)
+    due = snapshot["project"]["deadline"]
+    wire = {
+        "task_dates": {str(t["id"]): due for t in snapshot["tasks"]},
+        "milestone_dates": {
+            str(snapshot["milestones"][0]["id"]): {
+                "start_date": date.today().isoformat(),
+                "due_date": due,
+            }
+        },
+        "explanation": "Retain the existing work and review before the deadline.",
+    }
+
+    class Client:
+        def chat(self, **kwargs):
+            assert kwargs["think"] is False
+            return {"content": json.dumps(wire)}
+
+    proposal = propose_replan(snapshot, due, client=Client())
+    assert workspace.snapshot(pid) == snapshot
+    workspace.apply_replan(pid, proposal, workspace.replan_signature(pid))
+    assert [t["id"] for t in workspace.snapshot(pid)["tasks"]] == [
+        t["id"] for t in snapshot["tasks"]
+    ]
+
+
+def test_record_deletion_does_not_reuse_a_rewarded_task_id(workspace):
+    pid = create_project(workspace)
+    snapshot = workspace.snapshot(pid)
+    task = snapshot["tasks"][-1]
+    workspace.update_task(pid, task["id"], "done")
+    workspace.edit_record(pid, "task", record_id=task["id"], delete=True)
+    fresh = workspace.edit_record(
+        pid, "task", title="New work", due_date=task["due_date"], milestone_id=task["milestone_id"]
+    )
+    assert fresh > task["id"]
+    workspace.update_task(pid, fresh, "done")
+    assert workspace.companion(pid)["treats"] == 2

@@ -1,135 +1,70 @@
-"""Fresh downloads show the product without inventing saved work or model output."""
-
-import sqlite3
-from datetime import date, timedelta
+"""Welcome, creation, project-pet selection and archive UI tests."""
 
 import pytest
 
-import agent
-import planner
-from tests.helpers import button, run_app
+from tests.helpers import button, navigate, run_app
+from tests.test_app import create_project
 from ui_backend import Workspace
 
 
 @pytest.fixture
-def empty_workspace(monkeypatch, tmp_path):
-    path = tmp_path / "fresh-install.sqlite3"
+def empty_workspace(tmp_path, monkeypatch):
+    path = tmp_path / "welcome.sqlite3"
     monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
-    monkeypatch.setenv("PAWGRESS_TIMEZONE", "America/Los_Angeles")
-
-    def unexpected_model_call(*args, **kwargs):
-        pytest.fail("Browsing the preview must not call the planner or chat model.")
-
-    monkeypatch.setattr(planner, "generate_plan", unexpected_model_call)
-    monkeypatch.setattr(agent, "ask_project_agent", unexpected_model_call)
     return Workspace(path)
 
 
-def rendered_text(app):
-    return "\n".join(
-        str(item.value)
-        for kind in ("markdown", "caption", "subheader", "info", "html")
-        for item in app.get(kind)
-    )
-
-
-def test_fresh_install_preview_is_visible_offline_and_does_not_create_work(empty_workspace):
-    app = run_app()
-    saved_settings = empty_workspace.settings()
-    for room in ("Inside", "Outside"):
-        next(item for item in app.get("button_group") if item.key == "preview_room").set_value(
-            room
-        ).run()
-        assert not app.exception
-        text = rendered_text(app)
-        assert "Example preview" in text
-        assert "Your tasks" in text
-        assert "Timeline preview" in text
-        assert 'data-pet-state="idle"' in text
-        assert f'class="pg-scene {room.lower()}"' in text
-        assert 'src="data:image/' in text
-        assert app.chat_input[0].disabled
-        assert all(item.disabled for item in app.button if item.label == "Start focus session")
-        assert empty_workspace.list_projects() == []
-        assert empty_workspace.active_focus() is None
-        assert empty_workspace.settings() == saved_settings
-        with sqlite3.connect(empty_workspace.path) as connection:
-            for table in ("projects", "milestones", "tasks", "focus_sessions"):
-                assert connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
-        app.run()
-        assert not app.exception
-
-
-def test_settings_and_new_project_remain_reachable_before_any_plan(empty_workspace):
-    app = run_app()
-    app.radio(key="navigation").set_value("Settings").run()
+def test_welcome_has_three_routes_and_never_writes_a_project(empty_workspace):
+    app = run_app(False)
+    assert {"Create New Project", "Active Projects", "Archived Projects"} <= {
+        b.label for b in app.button
+    }
+    assert not empty_workspace.list_projects()
+    button(app, "Create New Project").click().run()
     assert not app.exception
-    assert button(app, "Check model connection")
-    assert "Example preview" not in rendered_text(app)
-
-    button(app, "New project").click().run()
+    assert app.selectbox(key="setup_pet_type").value == "dog"
+    button(app, "Suggest another name").click().run()
     assert not app.exception
-    assert app.radio(key="navigation").value == "Overview"
-    assert app.text_input(key="goal_title").value == ""
-    assert app.text_area(key="goal_text").value == ""
-    assert button(app, "Generate plan")
-    assert empty_workspace.list_projects() == []
-    button(app, "Back to preview").click().run()
+    button(app, "Home").click().run()
+    button(app, "Archived Projects").click().run()
     assert not app.exception
-    assert "Example preview" in rendered_text(app)
-    assert 'data-pet-state="idle"' in rendered_text(app)
 
 
-def test_example_preview_keeps_existing_review_and_explicit_save_boundary(empty_workspace):
-    app = run_app()
+def test_example_still_requires_review_and_saves_project_pet(empty_workspace):
+    app = run_app(False)
+    button(app, "Create New Project").click().run()
+    app.selectbox(key="setup_pet_type").select("cat")
+    app.text_input(key="setup_pet_name").set_value("Olive")
+    # Example is explicitly labelled and has no model call.
     button(app, "Explore with an example").click().run()
-    assert not app.exception
-    assert app.session_state.draft["source"] == "example"
-    assert any("Example plan" in item.value for item in app.info)
-    assert empty_workspace.list_projects() == []
-
+    assert not empty_workspace.list_projects()
     button(app, "Save plan").click().run()
-    assert not app.exception
-    assert any("check the confirmation" in item.value for item in app.warning)
-    assert empty_workspace.list_projects() == []
-
+    assert not empty_workspace.list_projects()
     app.checkbox[0].check()
     button(app, "Save plan").click().run()
     assert not app.exception
-    projects = empty_workspace.list_projects()
-    assert len(projects) == 1
-    assert projects[0]["plan_source"] == "example"
-    snapshot = empty_workspace.snapshot(projects[0]["id"])
-    assert len(snapshot["tasks"]) == 6
-    assert snapshot["focus_sessions"] == []
-    assert "Example preview" not in rendered_text(app)
-    assert any(item.value == "Saved timeline" for item in app.subheader)
-
-
-def test_new_browser_session_uses_saved_project_instead_of_preview(empty_workspace):
-    due = (date.today() + timedelta(days=20)).isoformat()
-    project_id = empty_workspace.save_plan(
-        "Publish three finished case studies.",
-        due,
-        {
-            "milestones": [
-                {
-                    "title": "Publish the portfolio",
-                    "due_date": due,
-                    "tasks": [{"title": "Write the case studies", "due_date": due}],
-                }
-            ]
-        },
-        title="My actual portfolio",
-        source="ai",
-        draft_token="onboarding-existing-project",
-    )
-    before = empty_workspace.snapshot(project_id)
-    app = run_app()
-    assert app.selectbox(key="project_picker").value == project_id
-    assert any(item.value == "My actual portfolio" for item in app.subheader)
-    assert "Write the case studies" in rendered_text(app)
-    assert "Example preview" not in rendered_text(app)
-    assert not app.chat_input[0].disabled
-    assert empty_workspace.snapshot(project_id) == before
     assert len(empty_workspace.list_projects()) == 1
+    assert empty_workspace.snapshot(empty_workspace.list_projects()[0]["id"])["pet"] == {
+        "type": "cat",
+        "name": "Olive",
+        "room": "Inside",
+    }
+    assert not any(b.label == "Update" for b in app.button)
+
+
+def test_archive_ui_preserves_summary_and_disables_edits(empty_workspace):
+    pid = create_project(empty_workspace, "cat", "Coco")
+    empty_workspace.complete_milestone(pid, empty_workspace.snapshot(pid)["milestones"][0]["id"])
+    app = run_app()
+    button(app, "View completion summary").click().run()
+    assert not app.exception
+    app.checkbox[0].check().run()
+    button(app, "Archive project").click().run()
+    assert not app.exception
+    assert empty_workspace.snapshot(pid)["project"]["archived"]
+    button(app, "Open project").click().run()
+    navigate(app, "Project Settings")
+    assert not any(b.label == "Save project changes" for b in app.button)
+    assert not app.chat_input
+    navigate(app, "Coco's House")
+    assert button(app, "Give a treat").disabled
