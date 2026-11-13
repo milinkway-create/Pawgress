@@ -273,13 +273,13 @@ def _conversation_context(history, user_message):
                 if message["role"] == "assistant"
                 else message["content"]
             )
-            if not content or (
-                message["role"] == "user" and _normalized_words(content) == current
-            ):
+            if not content or (message["role"] == "user" and _normalized_words(content) == current):
                 continue
             prior.append({"role": message["role"], "content": content[:1200]})
 
-    context = {"prior_user_messages": [item["content"] for item in prior if item["role"] == "user"][-4:]}
+    context = {
+        "prior_user_messages": [item["content"] for item in prior if item["role"] == "user"][-4:]
+    }
     previous_answer = next(
         (item["content"] for item in reversed(prior) if item["role"] == "assistant"), None
     )
@@ -329,10 +329,7 @@ def _answers_are_near_duplicates(candidate, previous):
         return True
     left_words, right_words = set(left.split()), set(right.split())
     largest_word_set = max(len(left_words), len(right_words))
-    return (
-        largest_word_set >= 4
-        and len(left_words & right_words) / largest_word_set >= 0.9
-    )
+    return largest_word_set >= 4 and len(left_words & right_words) / largest_word_set >= 0.9
 
 
 def _exact_task_matches(user_message, result):
@@ -381,12 +378,16 @@ def _context_reply(
     system_content = CHAT_PROMPT
     if response_preference:
         system_content += "\nResponse preference: " + response_preference
-    base_system = system_content + "\nProject and conversation context (JSON data):\n" + json.dumps(
-        scope, ensure_ascii=False, separators=(",", ":")
+    base_system = (
+        system_content
+        + "\nProject and conversation context (JSON data):\n"
+        + json.dumps(scope, ensure_ascii=False, separators=(",", ":"))
     )
     retry_scope = {**scope, "conversation_context": {"prior_user_messages": []}}
-    retry_base_system = system_content + "\nProject and conversation context (JSON data):\n" + json.dumps(
-        retry_scope, ensure_ascii=False, separators=(",", ":")
+    retry_base_system = (
+        system_content
+        + "\nProject and conversation context (JSON data):\n"
+        + json.dumps(retry_scope, ensure_ascii=False, separators=(",", ":"))
     )
     messages = [
         {"role": "system", "content": base_system},
