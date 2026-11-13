@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from agent import AgentError, ask_project_agent, fixture_schedule_reader
+from agent import AgentError, ask_project_agent, check_schedule, fixture_schedule_reader
 from db import PawgressDB
 from model_client import OllamaClient
 from tests.helpers import button, navigate, run_app
@@ -55,8 +55,10 @@ def test_free_form_chat_is_one_streamed_request_with_fresh_facts(message):
     assert request["stream"] is True and request["think"] is False
     assert request["tools"] == [] and request["options"]["num_predict"] == 768
     assert message in request["messages"][-1]["content"]
-    assert '"status":"at_risk"' in request["messages"][0]["content"]
-    assert request["messages"][1]["content"] == "The design task"
+    assert request["messages"][-1]["content"] == message
+    system = request["messages"][0]["content"]
+    assert '"status":"at_risk"' in system
+    assert '"prior_user_messages":["The design task"]' in system
     assert "Never claim changes" in request["messages"][0]["content"]
     assert "**Next step**" in "".join(tokens)
     assert result["first_token_seconds"] is not None
@@ -83,8 +85,9 @@ def test_fast_chat_bounds_history_and_preserves_limited_text_with_partial_flag()
     assert result["model_requests"] == 1
     assert "Start with a small draft" in result["answer"]
     messages = client.requests[0]["messages"]
-    assert len(messages) == 8
-    assert all(len(m["content"]) == 1200 for m in messages[1:-1])
+    assert len(messages) == 2
+    assert messages[-1]["content"] == "help"
+    assert '"prior_user_messages"' in messages[0]["content"]
 
 
 @pytest.fixture
@@ -253,6 +256,8 @@ def test_streamlit_natural_sentence_streams_and_saves_one_reply(saved_workspace,
     app.chat_input[0].set_value("im tired today only got 20mins, what can i do?").run()
     assert not app.exception
     assert len(calls) == 1 and calls[0]["stream"] is True
+    assert calls[0]["messages"][-1]["content"] == "im tired today only got 20mins, what can i do?"
+    assert "Response preference:" in calls[0]["messages"][0]["content"]
     history = ws.chat_history(pid)
     assert [m["role"] for m in history] == ["user", "assistant"]
     assert history[1]["content"].startswith("**Small step**")
@@ -444,7 +449,189 @@ def test_old_repeated_question_history_is_not_repeated_in_current_model_input():
     ask_project_agent("at-risk", "what is my next step", client=client, history=history)
     messages = client.requests[0]["messages"]
     assert sum(m["content"] == "what is my next step" for m in messages) == 1
-    assert len(messages) == 3
+    assert len(messages) == 2
+
+
+def test_agent_002_saved_changes_override_old_answer_in_same_and_fresh_conversations(
+    saved_workspace,
+):
+    ws, pid = saved_workspace
+    task = ws.snapshot(pid)["tasks"][0]
+    question = "Is Draft complete?"
+    old_context = check_schedule(str(pid), ws.schedule_reader)
+    ws.append_chat(pid, "user", question)
+    ws.append_chat(
+        pid,
+        "assistant",
+        "Draft is unfinished.",
+        activity={"events": [{"event": "context_read", "result": old_context}]},
+    )
+    ws.update_task(pid, task["id"], "done")
+
+    requests = []
+
+    class CurrentFactsClient:
+        last_metrics = {"done_reason": "stop"}
+
+        def chat(self, **kwargs):
+            requests.append(kwargs)
+            return {"content": json.dumps({"answer": "Draft is complete."})}
+
+    same_conversation = ask_project_agent(
+        str(pid),
+        question,
+        schedule_reader=ws.schedule_reader,
+        client=CurrentFactsClient(),
+        history=ws.chat_history(pid),
+    )
+    fresh_conversation = ask_project_agent(
+        str(pid),
+        question,
+        schedule_reader=ws.schedule_reader,
+        client=CurrentFactsClient(),
+        history=[],
+    )
+
+    assert same_conversation["answer"] == fresh_conversation["answer"] == "Draft is complete."
+    assert len(requests) == 2
+    for request in requests:
+        system = request["messages"][0]["content"]
+        assert '"status":"done"' in system
+        assert "Draft is unfinished" not in system
+        assert request["messages"][-1]["content"] == question
+
+
+def test_agent_003_008_near_duplicate_to_a_different_question_is_retried_without_history():
+    history = [
+        {"role": "user", "content": "Am I on track?"},
+        {
+            "role": "assistant",
+            "content": "The project is on track. Start with the Draft task.",
+        },
+    ]
+
+    class RetryDistinctAnswer(StreamingClient):
+        def chat(self, **kwargs):
+            self.requests.append(kwargs)
+            content = (
+                "The project remains on track. Start with the Draft task."
+                if len(self.requests) == 1
+                else "The Draft task is unfinished. Start by writing one sentence."
+            )
+            return {"content": json.dumps({"answer": content})}
+
+    client = RetryDistinctAnswer()
+    result = ask_project_agent(
+        "at-risk", "Which unfinished task should I do?", client=client, history=history
+    )
+
+    assert result["model_requests"] == 2
+    assert result["answer"].endswith("The Draft task is unfinished. Start by writing one sentence.")
+    retry_system = client.requests[1]["messages"][0]["content"]
+    assert "Your previous answer repeated an earlier response" in retry_system
+    assert '"prior_user_messages":[]' in retry_system
+    assert client.requests[1]["messages"][-1]["content"] == "Which unfinished task should I do?"
+
+
+def test_unresolved_repeated_answer_is_not_returned_as_a_success():
+    history = [
+        {"role": "user", "content": "Am I on track?"},
+        {"role": "assistant", "content": "The project is on track. Start with the Draft task."},
+    ]
+
+    class AlwaysRepeats(StreamingClient):
+        def chat(self, **kwargs):
+            self.requests.append(kwargs)
+            return {
+                "content": json.dumps(
+                    {"answer": "The project remains on track. Start with the Draft task."}
+                )
+            }
+
+    client = AlwaysRepeats()
+    with pytest.raises(AgentError, match="without repeating an earlier reply") as caught:
+        ask_project_agent(
+            "at-risk", "Which unfinished task should I do?", client=client, history=history
+        )
+    assert caught.value.code == "repeated_answer"
+    assert len(client.requests) == 2
+
+
+def test_follow_up_keeps_the_referenced_turn_but_marks_it_as_context_only():
+    history = [
+        {"role": "user", "content": "Which task should I do next?"},
+        {"role": "assistant", "content": "Start with the Design task."},
+    ]
+    client = StreamingClient()
+    ask_project_agent("at-risk", "When is that due?", client=client, history=history)
+
+    system = client.requests[0]["messages"][0]["content"]
+    assert '"prior_assistant_reply_for_reference_only":"Start with the Design task."' in system
+    assert client.requests[0]["messages"][-1]["content"] == "When is that due?"
+
+
+def test_agent_004_and_same_named_tasks_stay_scoped_to_the_selected_project(saved_workspace):
+    ws, first_id = saved_workspace
+    start = date.today()
+    due = start + timedelta(days=20)
+    second_id = ws.save_plan(
+        "Prepare a separate launch",
+        due,
+        {
+            "milestones": [
+                {
+                    "title": "Build",
+                    "start_date": start.isoformat(),
+                    "due_date": due.isoformat(),
+                    "rationale": "Prepare and review.",
+                    "tasks": [{"title": "Draft", "due_date": due.isoformat()}],
+                }
+            ]
+        },
+        title="Second campaign",
+        draft_token="second-campaign",
+        start_date=start,
+        milestone_detail="low",
+    )
+    second_task_id = ws.snapshot(second_id)["tasks"][0]["id"]
+    ws.update_task(second_id, second_task_id, "done")
+    requests = []
+
+    class TaskStatusClient:
+        last_metrics = {"done_reason": "stop"}
+
+        def chat(self, **kwargs):
+            requests.append(kwargs)
+            marker = "Project and conversation context (JSON data):\n"
+            scope = json.loads(kwargs["messages"][0]["content"].split(marker, 1)[1])
+            matches = scope["exact_task_matches"]
+            assert len(matches) == 1 and matches[0]["title"] == "Draft"
+            answer = "Draft is " + matches[0]["status"] + "."
+            return {"content": json.dumps({"answer": answer})}
+
+    first_answer = ask_project_agent(
+        str(first_id),
+        "Is Draft done?",
+        schedule_reader=ws.schedule_reader,
+        client=TaskStatusClient(),
+        history=ws.chat_history(first_id),
+    )
+    second_answer = ask_project_agent(
+        str(second_id),
+        "Is Draft done?",
+        schedule_reader=ws.schedule_reader,
+        client=TaskStatusClient(),
+        history=ws.chat_history(second_id),
+    )
+
+    assert first_answer["answer"] == "Draft is not_started."
+    assert second_answer["answer"] == "Draft is done."
+    first_system = requests[0]["messages"][0]["content"]
+    second_system = requests[1]["messages"][0]["content"]
+    assert f'"selected_project_id":"{first_id}"' in first_system
+    assert f'"selected_project_id":"{second_id}"' in second_system
+    assert '"selected_project_name":"Campaign"' in first_system
+    assert "Second campaign" not in first_system
 
 
 def test_streamlit_limited_reply_is_visible_saved_and_can_be_continued(
@@ -478,6 +665,6 @@ def test_streamlit_limited_reply_is_visible_saved_and_can_be_continued(
     history = ws.chat_history(pid)
     assert len(history) == 4 and history[-1]["activity"]["truncated"] is False
     assert history[-2]["content"].startswith("Please continue")
-    assert any(m["content"].endswith("Start the draft.") for m in calls[1]["messages"])
+    assert any("Start the draft." in m["content"] for m in calls[1]["messages"])
     assert not any(b.label == "Continue reply" for b in app.button)
     assert ws.snapshot(pid) == before
