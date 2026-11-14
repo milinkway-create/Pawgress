@@ -2,9 +2,9 @@
 
 import pytest
 
+from pawgress.ui_backend import Workspace
 from tests.helpers import button, navigate, run_app
 from tests.test_app import create_project
-from ui_backend import Workspace
 
 
 @pytest.fixture
