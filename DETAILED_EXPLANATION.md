@@ -17,7 +17,7 @@
 - `pawgress/schemas.py`: shared typed records and task-status definitions.
 - `pawgress/ui_backend.py`: persistence adapter for UI state, project operations, reward claims, focus lifecycle, and archive rules.
 - `pawgress/validation.py`: shared date, text, schedule, and timestamp validation.
-- `pawgress/task_ui.py`: row-based task table, search/filter/sort toolbar, row selection, Done checkboxes, and confirmed bulk actions.
+- `pawgress/task_ui.py`: simple searchable task list with deadline/status sorting, inline status selection, individual task editing, and confirmed deletion.
 - `assets/logo.png`: the original Pawgress mark used unchanged in the sidebar, browser tab, and assistant avatar.
 - `assets/cat_companion.webp`: generated cat artwork rendered in the same room and reward scene as the dog.
 
@@ -49,7 +49,7 @@
 - Product Python modules now live in the `pawgress/` package; the root launcher, database path, fixture path, imports, and tests were updated to match.
 - The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while decorations render inside the pet scene.
 - The sidebar spacing, project selector, section navigation, and chat panel follow the supplied pre-PR16 layout reference.
-- Task controls now use a spreadsheet-style row layout with task search, status/milestone/date filters, sorting, row selection, and quick Done checkboxes; destructive bulk operations still require confirmation.
+- Task controls were simplified to individual edit/delete actions, four status choices, task search, and sorting by due date or status; the bulk-selection interface was removed.
 - Focus controls and timer sit beside the named pet, with inline descriptions and tooltips explaining task selection, recorded duration, and status choices.
 - Task and focus presentation are separated into `task_ui.py` and `focus_ui.py`; the app module retains shared callbacks and page routing.
 - The welcome screen shows its getting-started steps as a permanent announcement beside dog and cat artwork instead of hiding instructions in a dropdown.
