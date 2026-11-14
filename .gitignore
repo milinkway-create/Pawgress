@@ -1,6 +1,25 @@
+# Python environments, builds and caches
+.venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
-.venv/
+*.egg-info/
+build/
+dist/
+.coverage*
+htmlcov/
+
+# Private local workspace and model downloads
+.env
+.env.*
+.streamlit/secrets.toml
 data/local/
+.runtime/
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.log
+.DS_Store
