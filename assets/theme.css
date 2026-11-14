@@ -163,14 +163,24 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 .st-key-persistent_chat { position: sticky; top: 1rem; max-height: 92vh; overflow-y: auto; }
 .pg-cat-home { border-radius: 24px; overflow: hidden; position: relative; }
 .pg-cat-home svg { width: 100%; max-height: 330px; }
-.pg-cat-moving svg { animation: pg-breathe 2s ease-in-out infinite alternate; }
+.pg-cat-moving svg { animation: pg-breathe 2s ease-in-out infinite alternate; transform-origin: 50% 95%; }
+.pg-pet-feeding.pg-scene .pg-dog {animation: pg-pet-bounce .55s ease-in-out 3 alternate; transform-origin:50% 95%;}
+.pg-pet-playing.pg-scene .pg-dog {animation: pg-pet-play .7s ease-in-out 3 alternate; transform-origin:50% 95%;}
+.pg-pet-task_complete.pg-scene .pg-dog,.pg-pet-milestone_complete.pg-scene .pg-dog,
+.pg-pet-session_finished.pg-scene .pg-dog {animation: pg-pet-bounce .65s ease-in-out 3 alternate; transform-origin:50% 95%;}
+.pg-cat-home.pg-pet-feeding svg {animation: pg-pet-bounce .55s ease-in-out 3 alternate; transform-origin:50% 95%;}
+.pg-cat-home.pg-pet-playing svg {animation: pg-pet-play .7s ease-in-out 3 alternate; transform-origin:50% 95%;}
+.pg-cat-home.pg-pet-task_complete svg,.pg-cat-home.pg-pet-milestone_complete svg,
+.pg-cat-home.pg-pet-session_finished svg {animation: pg-pet-bounce .65s ease-in-out 3 alternate; transform-origin:50% 95%;}
 .pg-pet-items { text-align: center; font-size: 2rem; margin-top: -2rem; position: relative; }
-.pg-upgrade-display { padding: 1rem; border-radius: 18px; background: #eaf3ee; font-size: 2rem; text-align: center; }
+.pg-upgrade-display { padding: 1rem; border-radius: 18px; background: linear-gradient(135deg,#f4f8f2,#e8f0f7); font-size: 2rem; text-align: center; box-shadow:inset 0 0 0 1px #dce8df; }
 .pg-celebrate { padding: 1rem; color: #3e6e55; text-align: center; font-weight: 700; animation: pg-breathe 1.5s ease-in-out 2 alternate; }
 @keyframes pg-breathe { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+@keyframes pg-pet-bounce { from {transform:translateY(0) rotate(-2deg)} to {transform:translateY(-9px) rotate(2deg)} }
+@keyframes pg-pet-play { from {transform:translateX(-7px) rotate(-3deg)} to {transform:translateX(7px) rotate(3deg)} }
 /* Compact collapsed rows keep the task list scannable until details are needed. */
 [data-testid="stExpander"] details > summary { min-height: 2.65rem; padding-block: .35rem; }
 [data-testid="stExpander"] details > summary p { font-size: .9rem; font-weight: 600; }
 [data-testid="stForm"] [data-testid="stHorizontalBlock"] { align-items: end; gap: .55rem; }
 @media (max-width: 800px) { .st-key-persistent_chat { position: static; max-height: none; } }
-@media (prefers-reduced-motion: reduce) { .pg-cat-moving svg, .pg-celebrate { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pg-cat-moving svg, .pg-celebrate,.pg-pet-feeding .pg-dog,.pg-pet-playing .pg-dog,.pg-pet-task_complete .pg-dog,.pg-pet-milestone_complete .pg-dog,.pg-pet-session_finished .pg-dog,.pg-cat-home[class*="pg-pet-"] svg { animation: none; } }
