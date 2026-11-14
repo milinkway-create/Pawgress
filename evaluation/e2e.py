@@ -3,8 +3,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from agent import ask_project_agent
-from ui_backend import Workspace
+from pawgress.agent import ask_project_agent
+from pawgress.ui_backend import Workspace
 
 
 def verify_plan(plan, *, deadline, as_of, client, model):
