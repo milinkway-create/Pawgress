@@ -85,9 +85,9 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 }
 .st-key-chat_panel [data-testid="stChatInput"] textarea {font-size: .9rem;}
 .st-key-chat_panel [data-testid="stVerticalBlock"] {gap: .7rem;}
-.pg-brand {display:flex; align-items:center; gap:10px; margin-bottom:1.7rem;
-  font-weight:720; letter-spacing:-.05em; font-size:1.55rem; color:#294561;}
-.pg-brand img {width:30px; height:30px; object-fit:contain;}
+.pg-brand {display:flex; align-items:center; gap:12px; margin:0 0 1.7rem;
+  font-weight:760; letter-spacing:-.05em; font-size:1.65rem; color:#294561;}
+.pg-brand img {width:40px; height:40px; object-fit:contain;}
 .pg-eyebrow {color:#8397aa; text-transform:uppercase; font-size:.66rem;
   letter-spacing:.16em; font-weight:700; margin:0 0 .5rem;}
 .pg-chip {display:inline-flex; align-items:center; gap:6px; padding:5px 9px;
@@ -101,8 +101,8 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
   background:radial-gradient(ellipse at 55% 68%,#e8f1fa,transparent 72%);}
 .pg-scene img {position:absolute; object-fit:contain; pointer-events:none;}
 .pg-scene .pg-world {width:100%; height:100%; right:0; bottom:0;}
-.pg-scene .pg-dog {width:42%; height:76%; left:33%; bottom:-3%; z-index:2;}
-.pg-scene.outside .pg-dog {left:1%; width:39%; height:73%; bottom:-2%;}
+.pg-scene .pg-companion {width:42%; height:76%; left:33%; bottom:-3%; z-index:2;}
+.pg-scene.outside .pg-companion {left:1%; width:39%; height:73%; bottom:-2%;}
 .pg-scene.outside .pg-world {right:-12%; width:95%;}
 .pg-scene .pg-bed {width:31%; height:35%; left:2%; bottom:7%; z-index:1;}
 .pg-scene .pg-ball {width:16%; height:22%; left:23%; bottom:0; z-index:3;}
@@ -117,7 +117,7 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
   border:3px solid white; box-shadow:0 0 0 1px #dfebf6;}
 .pg-timeline-title {font-size:.92rem; color:#365976; font-weight:600;}
 @media(min-width:1100px) {
-  [data-testid="stSidebar"] {min-width:215px!important; width:215px!important;}
+  [data-testid="stSidebar"] {min-width:clamp(240px,16vw,320px)!important; width:clamp(240px,16vw,320px)!important;}
 }
 @media(max-width:1000px) {
   [data-testid="stMainBlockContainer"] {padding:4.5rem 1.2rem 2.5rem;}
@@ -132,11 +132,11 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 /* Keep the companion secondary to the task workspace. */
 .st-key-project_summary .pg-scene{min-height:145px;height:175px;aspect-ratio:auto}
 .st-key-focus_panel .pg-scene{min-height:190px;height:230px;aspect-ratio:auto}
-.pg-scene.inside .pg-dog{left:43%;width:32%;height:72%;bottom:6%}
+.pg-scene.inside .pg-companion{left:43%;width:32%;height:72%;bottom:6%}
 .pg-scene.inside .pg-bed{left:24%;width:24%;height:29%;bottom:13%}
 .pg-scene.inside .pg-ball{left:39%;width:12%;height:20%;bottom:7%}
 .pg-scene.inside .pg-treat{right:19%;width:17%;height:24%;bottom:13%}
-.pg-dog.building{animation:pg-build 2s ease-in-out infinite;transform-origin:50% 90%}
+.pg-companion.building{animation:pg-build 2s ease-in-out infinite;transform-origin:50% 90%}
 @keyframes pg-build{0%,100%{transform:rotate(-1deg) translateY(0)}50%{transform:rotate(1deg) translateY(-3px)}}
 [data-testid="stHorizontalBlock"]{row-gap:1rem}
 .st-key-chat_panel [data-testid="stCaptionContainer"]{font-size:.78rem}
@@ -161,19 +161,13 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 
 /* Project workflow: an accessible side assistant stacks below content on mobile. */
 .st-key-persistent_chat { position: sticky; top: 1rem; max-height: 92vh; overflow-y: auto; }
-.pg-cat-home { border-radius: 24px; overflow: hidden; position: relative; }
-.pg-cat-home svg { width: 100%; max-height: 330px; }
-.pg-cat-moving svg { animation: pg-breathe 2s ease-in-out infinite alternate; transform-origin: 50% 95%; }
-.pg-pet-feeding.pg-scene .pg-dog {animation: pg-pet-bounce .55s ease-in-out 3 alternate; transform-origin:50% 95%;}
-.pg-pet-playing.pg-scene .pg-dog {animation: pg-pet-play .7s ease-in-out 3 alternate; transform-origin:50% 95%;}
-.pg-pet-task_complete.pg-scene .pg-dog,.pg-pet-milestone_complete.pg-scene .pg-dog,
-.pg-pet-session_finished.pg-scene .pg-dog {animation: pg-pet-bounce .65s ease-in-out 3 alternate; transform-origin:50% 95%;}
-.pg-cat-home.pg-pet-feeding svg {animation: pg-pet-bounce .55s ease-in-out 3 alternate; transform-origin:50% 95%;}
-.pg-cat-home.pg-pet-playing svg {animation: pg-pet-play .7s ease-in-out 3 alternate; transform-origin:50% 95%;}
-.pg-cat-home.pg-pet-task_complete svg,.pg-cat-home.pg-pet-milestone_complete svg,
-.pg-cat-home.pg-pet-session_finished svg {animation: pg-pet-bounce .65s ease-in-out 3 alternate; transform-origin:50% 95%;}
-.pg-pet-items { text-align: center; font-size: 2rem; margin-top: -2rem; position: relative; }
-.pg-upgrade-display { padding: 1rem; border-radius: 18px; background: linear-gradient(135deg,#f4f8f2,#e8f0f7); font-size: 2rem; text-align: center; box-shadow:inset 0 0 0 1px #dce8df; }
+.pg-pet-feeding.pg-scene .pg-companion {animation: pg-pet-bounce .55s ease-in-out 3 alternate; transform-origin:50% 95%;}
+.pg-pet-playing.pg-scene .pg-companion {animation: pg-pet-play .7s ease-in-out 3 alternate; transform-origin:50% 95%;}
+.pg-pet-task_complete.pg-scene .pg-companion,.pg-pet-milestone_complete.pg-scene .pg-companion,
+.pg-pet-session_finished.pg-scene .pg-companion {animation: pg-pet-bounce .65s ease-in-out 3 alternate; transform-origin:50% 95%;}
+.pg-decorations {position:absolute; z-index:4; top:8%; right:8%; display:flex; gap:.25rem;
+  align-items:center; padding:.3rem .55rem; border-radius:20px; background:#ffffffbf;
+  box-shadow:0 2px 9px #35495e1c; font-size:1.15rem; line-height:1.3;}
 .pg-celebrate { padding: 1rem; color: #3e6e55; text-align: center; font-weight: 700; animation: pg-breathe 1.5s ease-in-out 2 alternate; }
 @keyframes pg-breathe { from { transform: translateY(0); } to { transform: translateY(-5px); } }
 @keyframes pg-pet-bounce { from {transform:translateY(0) rotate(-2deg)} to {transform:translateY(-9px) rotate(2deg)} }
@@ -183,4 +177,4 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 [data-testid="stExpander"] details > summary p { font-size: .9rem; font-weight: 600; }
 [data-testid="stForm"] [data-testid="stHorizontalBlock"] { align-items: end; gap: .55rem; }
 @media (max-width: 800px) { .st-key-persistent_chat { position: static; max-height: none; } }
-@media (prefers-reduced-motion: reduce) { .pg-cat-moving svg, .pg-celebrate,.pg-pet-feeding .pg-dog,.pg-pet-playing .pg-dog,.pg-pet-task_complete .pg-dog,.pg-pet-milestone_complete .pg-dog,.pg-pet-session_finished .pg-dog,.pg-cat-home[class*="pg-pet-"] svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pg-celebrate,.pg-pet-feeding .pg-companion,.pg-pet-playing .pg-companion,.pg-pet-task_complete .pg-companion,.pg-pet-milestone_complete .pg-companion,.pg-pet-session_finished .pg-companion { animation: none; } }
