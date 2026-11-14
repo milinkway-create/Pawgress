@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 DATE_PATTERN = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+SEQUENTIAL_TASK_CUE = re.compile(
+    r"\b(?:post[- ](?:event|release|launch)|after (?:the )?(?:event|release|launch)|"
+    r"follow[- ]?up|handoff|retrospective|closure)\b",
+    re.IGNORECASE,
+)
 
 
 def calendar_day(value: Any, field: str) -> date:
@@ -81,6 +86,7 @@ def prepare_milestones(
     ):
         raise ValueError("Plan must contain at least one milestone in a milestones list.")
     clean = []
+    all_tasks = []
     for index, raw in enumerate(milestones, 1):
         milestone = _record(raw, f"Milestone {index}")
         title = required_text(milestone.get("title"), f"Milestone {index} title")
@@ -113,6 +119,14 @@ def prepare_milestones(
             task = _record(raw_task, f"Task {task_index}")
             task_title = required_text(task.get("title"), f"Task {task_index} title")
             task_due = calendar_day(task.get("due_date"), f"Task '{task_title}' due_date")
+            duration_days = task.get("duration_days", 1)
+            if (
+                isinstance(duration_days, bool)
+                or not isinstance(duration_days, int)
+                or duration_days < 1
+            ):
+                raise ValueError(f"Task '{task_title}' duration_days must be a positive integer.")
+            task_start = task_due - timedelta(days=duration_days - 1)
             if task_due > due:
                 raise ValueError(
                     f"Task '{task_title}' is after its milestone (task {task_due}, milestone ends {due})."
@@ -121,25 +135,85 @@ def prepare_milestones(
                 raise ValueError(
                     f"Task '{task_title}' is before its milestone starts (task {task_due}, milestone starts {phase_start})."
                 )
+            if phase_start is not None and task_start < phase_start:
+                raise ValueError(
+                    f"Task '{task_title}' starts before its milestone (task starts {task_start}, milestone starts {phase_start})."
+                )
             if start is not None and task_due < start:
                 raise ValueError(
                     f"Task '{task_title}' is already past due (before the start date)."
+                )
+            if start is not None and task_start < start:
+                raise ValueError(
+                    f"Task '{task_title}' starts before the project start date ({task_start} < {start})."
                 )
             if not reset_status and task.get("status", "not_started") != "not_started":
                 raise ValueError(
                     "A task in a new plan must start as not_started; confirm status changes separately."
                 )
             item = {"title": task_title, "due_date": task_due.isoformat(), "status": "not_started"}
+            if task.get("id") is not None:
+                item["id"] = task["id"]
+            item["duration_days"] = duration_days
+            dependencies = task.get("depends_on", [])
+            if (
+                not isinstance(dependencies, Sequence)
+                or isinstance(dependencies, (str, bytes))
+                or any(
+                    isinstance(dep, bool) or not isinstance(dep, (str, int)) for dep in dependencies
+                )
+            ):
+                raise ValueError(
+                    f"Task '{task_title}' depends_on must be a list of task titles or IDs."
+                )
+            item["depends_on"] = list(dependencies)
+            if SEQUENTIAL_TASK_CUE.search(task_title) and not dependencies:
+                raise ValueError(
+                    f"Task '{task_title}' describes post-event or handoff work and must name its prerequisite."
+                )
             estimate = task.get("estimated_minutes")
             if estimate is not None:
                 if isinstance(estimate, bool) or not isinstance(estimate, int) or estimate <= 0:
                     raise ValueError("Task estimated_minutes must be a positive integer")
                 item["estimated_minutes"] = estimate
             tasks.append(item)
+            all_tasks.append((item, task_start, task_due))
         phase = {"title": title, "due_date": due.isoformat(), "tasks": tasks}
         if phase_start is not None:
             phase["start_date"] = phase_start.isoformat()
         if rationale is not None:
             phase["rationale"] = rationale
         clean.append(phase)
+    title_counts = {}
+    for task, _, _ in all_tasks:
+        title_counts[task["title"]] = title_counts.get(task["title"], 0) + 1
+    by_title = {task["title"]: (task, start_day, end_day) for task, start_day, end_day in all_tasks}
+    by_id = {
+        task.get("id"): (task, start_day, end_day)
+        for task, start_day, end_day in all_tasks
+        if task.get("id") is not None
+    }
+    for task, task_start, _ in all_tasks:
+        seen = set()
+        for dependency in task["depends_on"]:
+            if dependency in seen:
+                raise ValueError(f"Task '{task['title']}' lists a duplicate prerequisite.")
+            seen.add(dependency)
+            if isinstance(dependency, str):
+                if title_counts.get(dependency) != 1:
+                    raise ValueError(
+                        f"Task '{task['title']}' prerequisite '{dependency}' must match one task title exactly."
+                    )
+                prerequisite = by_title[dependency]
+            elif dependency in by_id:
+                prerequisite = by_id[dependency]
+            else:
+                raise ValueError(f"Task '{task['title']}' refers to an unknown prerequisite ID.")
+            prerequisite_task, _, prerequisite_end = prerequisite
+            if prerequisite_task is task:
+                raise ValueError(f"Task '{task['title']}' cannot depend on itself.")
+            if prerequisite_end >= task_start:
+                raise ValueError(
+                    f"Task '{task['title']}' starts before prerequisite '{prerequisite_task['title']}' finishes."
+                )
     return clean
