@@ -565,8 +565,9 @@ def generate_plan(
         if attempt == max_retries:
             raise PlanValidationError(
                 f"The model's plan is still invalid after {attempt + 1} attempt(s): {error} "
-                "No stated constraint was relaxed and required work was not removed. Try a later deadline, "
-                "more available work time, or explicitly revise the required scope."
+                "No stated constraint was relaxed and required work was not removed. Alternatives include "
+                "moving work to an available date, extending the deadline, increasing daily capacity or budget, "
+                "or explicitly revising the required scope."
             ) from error
         # Do not resend the entire invalid JSON: the model can recompute from
         # the original goal/window and the specific error, with less prefill.
