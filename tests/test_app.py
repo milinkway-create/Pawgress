@@ -364,6 +364,47 @@ def test_pet_is_per_project_safe_names_and_purchases_persist(workspace):
     assert len(SAFE_PET_NAMES) > 3
 
 
+def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatch):
+    from types import SimpleNamespace
+
+    from pawgress import app as app_module
+
+    rendered = []
+    monkeypatch.setattr(
+        app_module,
+        "st",
+        SimpleNamespace(session_state={"project_picker": 17}, html=rendered.append),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "preferences",
+        lambda: {"reduced_motion": False, "pet_name": "Mochi"},
+    )
+    monkeypatch.setattr(
+        app_module,
+        "workspace",
+        lambda: SimpleNamespace(snapshot=lambda _: {"pet": {"type": "cat", "name": "Olive"}}),
+    )
+
+    app_module.draw_pet(
+        "feeding",
+        {"stage": 1, "bed": True, "ball": True, "treats": 2},
+        "Inside",
+        {"decoration": 2},
+    )
+
+    scene = rendered[0]
+    assert 'class="pg-scene inside pg-pet-feeding"' in scene
+    assert 'class="pg-companion pg-cat "' in scene
+    assert "cat_companion.webp" not in scene
+    assert "data:image/webp;base64," in scene
+    assert 'class="pg-bed"' in scene
+    assert 'class="pg-ball"' in scene
+    assert 'class="pg-treat"' in scene
+    assert 'class="pg-decorations"' in scene
+    assert "🌿🌼" in scene
+
+
 def test_completion_archive_is_readonly_and_project_isolation(workspace):
     pid = create_project(workspace)
     second = create_project(workspace)
