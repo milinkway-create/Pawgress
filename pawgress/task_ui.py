@@ -83,8 +83,8 @@ def render_execution_tasks(project_id: int, hooks: TaskUIHooks) -> None:
     status_labels = hooks.status_labels
     st.subheader("Tasks and milestones")
     st.caption(
-        "Search or filter the rows, choose a sort order, and expand a task title for details. "
-        "Select rows for bulk actions; check Done to save one task as complete."
+        "Search matches task and milestone names. Filters limit visible rows; Sort by changes their order. "
+        "Select rows for bulk actions, or check Done to save one task as complete."
     )
     if error := st.session_state.pop("task_update_error", None):
         st.error(error)
