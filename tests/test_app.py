@@ -8,6 +8,7 @@ import pytest
 
 import planner
 from agent import ask_project_agent
+from db import PawgressDB
 from tests.helpers import button, navigate, run_app
 from ui_backend import SAFE_PET_NAMES, Workspace
 
@@ -275,7 +276,14 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
         assert milestone["properties"]["start_day"]["type"] == "integer"
         task = milestone["properties"]["tasks"]["items"]
         assert task["properties"]["day"]["minimum"] == 1
-        assert task["required"] == ["title", "day", "duration_days", "depends_on"]
+        assert task["required"] == [
+            "title",
+            "day",
+            "duration_days",
+            "depends_on",
+            "estimated_minutes",
+            "daily_work",
+        ]
 
 
 def test_planning_start_day_respects_both_server_and_user_calendar(monkeypatch):
@@ -470,12 +478,21 @@ def test_generation_revalidates_automatic_correction_until_valid():
                 "end_day": 7,
                 "why": "Prepare the release.",
                 "tasks": [
-                    {"title": "Release", "day": 3, "duration_days": 1, "depends_on": []},
+                    {
+                        "title": "Release",
+                        "day": 3,
+                        "duration_days": 1,
+                        "depends_on": [],
+                        "estimated_minutes": 60,
+                        "daily_work": [{"day": 3, "minutes": 60}],
+                    },
                     {
                         "title": "Post-release review",
                         "day": 3,
                         "duration_days": 1,
                         "depends_on": ["Release"],
+                        "estimated_minutes": 60,
+                        "daily_work": [{"day": 3, "minutes": 60}],
                     },
                 ],
             }
@@ -483,6 +500,7 @@ def test_generation_revalidates_automatic_correction_until_valid():
     }
     corrected = deepcopy(invalid)
     corrected["milestones"][0]["tasks"][1]["day"] = 4
+    corrected["milestones"][0]["tasks"][1]["daily_work"] = [{"day": 4, "minutes": 60}]
 
     class Client:
         def __init__(self):
@@ -498,6 +516,171 @@ def test_generation_revalidates_automatic_correction_until_valid():
     assert tasks[1]["due_date"] == (start + timedelta(days=3)).isoformat()
 
 
+def _feasible_wire_plan(start, *, first_day=1, second_day=2, first_minutes=60, second_minutes=60):
+    return {
+        "milestones": [
+            {
+                "title": "Deliver",
+                "start_day": 1,
+                "end_day": 7,
+                "why": "Allow enough time for preparation and review.",
+                "tasks": [
+                    {
+                        "title": "Prepare output",
+                        "day": first_day,
+                        "duration_days": 1,
+                        "depends_on": [],
+                        "estimated_minutes": first_minutes,
+                        "daily_work": [{"day": first_day, "minutes": first_minutes}],
+                    },
+                    {
+                        "title": "Independent review",
+                        "day": second_day,
+                        "duration_days": 1,
+                        "depends_on": [],
+                        "estimated_minutes": second_minutes,
+                        "daily_work": [{"day": second_day, "minutes": second_minutes}],
+                    },
+                ],
+            }
+        ]
+    }
+
+
+def test_strict_availability_rejects_booked_dates_and_restricted_weekdays():
+    start = date(2026, 11, 16)  # Monday
+    plan = _feasible_wire_plan(start, first_day=2, second_day=3)
+    with pytest.raises(planner.PlanValidationError, match="unavailable date"):
+        planner.validate_plan(
+            planner._calendar_model_plan(plan, start, 7),
+            (start + timedelta(days=6)).isoformat(),
+            start_date=start,
+            require_schedule=True,
+            constraints={"unavailable_dates": [(start + timedelta(days=1)).isoformat()]},
+        )
+    with pytest.raises(planner.PlanValidationError, match="restricted weekday"):
+        planner.validate_plan(
+            planner._calendar_model_plan(
+                _feasible_wire_plan(start, first_day=6, second_day=6), start, 7
+            ),
+            (start + timedelta(days=6)).isoformat(),
+            start_date=start,
+            require_schedule=True,
+            constraints={"available_weekdays": [0, 1, 2, 3, 4]},
+        )
+
+
+def test_daily_capacity_and_budget_constraints_are_hard_limits():
+    start = date(2026, 11, 16)
+    plan = _feasible_wire_plan(
+        start, first_day=1, second_day=1, first_minutes=90, second_minutes=45
+    )
+    with pytest.raises(planner.PlanValidationError, match="above the daily limit"):
+        planner.validate_plan(
+            planner._calendar_model_plan(plan, start, 7),
+            (start + timedelta(days=6)).isoformat(),
+            start_date=start,
+            require_schedule=True,
+            constraints={"daily_capacity_minutes": 120},
+        )
+
+    for task, cost in zip(plan["milestones"][0]["tasks"], [75.5, 40]):
+        task["estimated_cost"] = cost
+    with pytest.raises(planner.PlanValidationError, match="above the stated budget"):
+        planner.validate_plan(
+            planner._calendar_model_plan(plan, start, 7),
+            (start + timedelta(days=6)).isoformat(),
+            start_date=start,
+            require_schedule=True,
+            constraints={"budget_amount": 100, "budget_currency": "USD"},
+        )
+
+
+def test_explicit_goal_budget_is_extracted_and_estimates_must_fit():
+    assert planner._budget_from_goal("Produce a short film with a budget of $2,500") == (
+        2500.0,
+        "USD",
+    )
+    assert planner._budget_from_goal("Create a simple project by next month") == (None, None)
+
+
+def test_plan_separates_early_planned_finish_from_final_deadline():
+    start = date(2026, 11, 16)
+    canonical = planner.validate_plan(
+        planner._calendar_model_plan(_feasible_wire_plan(start), start, 7),
+        (start + timedelta(days=6)).isoformat(),
+        start_date=start,
+        require_schedule=True,
+    )
+    assert canonical["planned_completion_date"] == (start + timedelta(days=1)).isoformat()
+    assert canonical["planned_completion_date"] < (start + timedelta(days=6)).isoformat()
+
+
+def test_high_detail_does_not_allow_redundant_milestones_or_duplicate_tasks():
+    preference = planner.milestone_preference("high")
+    assert preference["min"] == 10
+    with pytest.raises(planner.PlanValidationError, match="returned 9"):
+        planner._check_milestone_count({"milestones": [None] * 9}, preference)
+    start = date(2026, 11, 16)
+    plan = _feasible_wire_plan(start)
+    plan["milestones"].append(deepcopy(plan["milestones"][0]))
+    with pytest.raises(planner.PlanValidationError, match="Duplicate milestone"):
+        planner.validate_plan(
+            planner._calendar_model_plan(plan, start, 7),
+            (start + timedelta(days=6)).isoformat(),
+            start_date=start,
+            require_schedule=True,
+        )
+
+
+def test_impossible_one_day_capacity_deadline_returns_alternatives_not_a_fake_plan():
+    start = date(2026, 11, 16)
+    wire = _feasible_wire_plan(
+        start, first_day=1, second_day=1, first_minutes=90, second_minutes=60
+    )
+    wire["milestones"][0]["end_day"] = 1
+
+    class Client:
+        def chat(self, **kwargs):
+            return {"content": json.dumps(wire)}
+
+    with pytest.raises(planner.PlanValidationError, match="extend the deadline"):
+        planner.generate_plan(
+            "Complete the required work",
+            start.isoformat(),
+            start_date=start,
+            client=Client(),
+            max_retries=0,
+            constraints={"daily_capacity_minutes": 120},
+        )
+
+
+def test_model_can_explain_infeasibility_without_returning_a_fake_schedule():
+    start = date(2026, 11, 16)
+
+    class Client:
+        def chat(self, **kwargs):
+            return {
+                "content": json.dumps(
+                    {
+                        "feasible": False,
+                        "infeasible_reason": "Required review cannot fit the one available workday.",
+                        "milestones": [],
+                    }
+                )
+            }
+
+    with pytest.raises(planner.PlanValidationError, match="Required review cannot fit"):
+        planner.generate_plan(
+            "Ship the reviewed deliverable",
+            start.isoformat(),
+            start_date=start,
+            client=Client(),
+            max_retries=0,
+            constraints={"daily_capacity_minutes": 60},
+        )
+
+
 def test_milestone_completion_requires_all_required_tasks_to_be_done(workspace):
     pid = create_project(workspace)
     snapshot = workspace.snapshot(pid)
@@ -505,6 +688,46 @@ def test_milestone_completion_requires_all_required_tasks_to_be_done(workspace):
     summary = workspace.completion_summary(pid)
     assert summary["milestones"] == 0
     assert not summary["complete"]
+
+
+def test_planning_metadata_migration_preserves_existing_saved_tasks(tmp_path):
+    path = tmp_path / "legacy.sqlite3"
+    start = date.today()
+    deadline = start + timedelta(days=5)
+    with PawgressDB(path) as db:
+        project_id = db.create_project_with_plan(
+            "Preserve this project",
+            deadline,
+            [
+                {
+                    "title": "Existing milestone",
+                    "start_date": start,
+                    "due_date": deadline,
+                    "rationale": "Existing explanation.",
+                    "tasks": [{"title": "Existing task", "due_date": deadline}],
+                }
+            ],
+            start_date=start,
+        )
+        old_task = db.get_project_snapshot(project_id)["tasks"][0]
+        db.update_task_status(project_id, old_task["id"], "done")
+    import sqlite3
+
+    connection = sqlite3.connect(path)
+    for column in ("daily_work", "estimated_cost", "dependencies", "duration_days"):
+        connection.execute(f"ALTER TABLE tasks DROP COLUMN {column}")
+    connection.commit()
+    connection.close()
+
+    with PawgressDB(path) as migrated:
+        saved = migrated.get_project_snapshot(project_id)
+    task = saved["tasks"][0]
+    assert task["id"] == old_task["id"]
+    assert task["title"] == "Existing task"
+    assert task["status"] == "done"
+    assert task["duration_days"] == 1
+    assert task["depends_on"] == []
+    assert task["daily_work"] == []
 
 
 def test_record_deletion_does_not_reuse_a_rewarded_task_id(workspace):

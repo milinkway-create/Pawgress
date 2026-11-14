@@ -176,6 +176,19 @@ def prepare_milestones(
                 if isinstance(estimate, bool) or not isinstance(estimate, int) or estimate <= 0:
                     raise ValueError("Task estimated_minutes must be a positive integer")
                 item["estimated_minutes"] = estimate
+            estimated_cost = task.get("estimated_cost")
+            if estimated_cost is not None:
+                if (
+                    isinstance(estimated_cost, bool)
+                    or not isinstance(estimated_cost, (int, float))
+                    or estimated_cost < 0
+                ):
+                    raise ValueError(
+                        f"Task '{task_title}' estimated_cost must be a nonnegative number."
+                    )
+                item["estimated_cost"] = estimated_cost
+            if task.get("daily_work") is not None:
+                item["daily_work"] = task["daily_work"]
             tasks.append(item)
             all_tasks.append((item, task_start, task_due))
         phase = {"title": title, "due_date": due.isoformat(), "tasks": tasks}
