@@ -63,8 +63,12 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
   background: var(--pg-paper); border: 1px solid var(--pg-line);
   border-radius: 15px; padding: 1.3rem 1.4rem;
 }
-.st-key-welcome_panel {background: linear-gradient(120deg,white,#f4f9ff);}
-.st-key-welcome_panel .pg-scene {min-height:210px; height:225px; aspect-ratio:auto;}
+.st-key-welcome_panel {background: linear-gradient(110deg,white 56%,#fff7ec);}
+.st-key-welcome_panel [data-testid="stImage"] {
+  background:radial-gradient(ellipse at 50% 72%,#e7f1fb 0,transparent 74%);
+  border-radius:14px; padding:.35rem;
+}
+.st-key-welcome_panel [data-testid="stImage"] img {height:190px;object-fit:contain;}
 .st-key-welcome_panel h3 {font-size:1.35rem!important; line-height:1.3;}
 .pg-preview-task {display:flex; align-items:center; justify-content:space-between;
   gap:1rem; padding:.7rem 0; border-bottom:1px solid var(--pg-line);}
@@ -162,7 +166,7 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 .st-key-chat_panel button p{font-size:.8rem!important}
 .st-key-chat_history{height:clamp(180px,calc(100vh - 590px),340px)!important}
 @media(max-width:680px){.st-key-chat_history{height:320px!important}}
-@media(max-width:680px){.st-key-welcome_panel [data-testid="stHorizontalBlock"]{flex-direction:column-reverse}}
+@media(max-width:680px){.st-key-welcome_panel [data-testid="stHorizontalBlock"]{flex-direction:column-reverse}.st-key-welcome_panel [data-testid="stImage"] img{height:150px}}
 
 /* Project workflow: an accessible side assistant stacks below content on mobile. */
 .st-key-persistent_chat { position: sticky; top: 1rem; max-height: 92vh; overflow-y: auto; }

@@ -1071,6 +1071,31 @@ def go_project(project_id):
 def home_page():
     st.title("Welcome to Pawgress")
     st.write("Create an AI plan, make progress, and build a home with your companion.")
+    with st.container(key="welcome_panel"):
+        guide, companions = st.columns([1.65, 1], gap="large", vertical_alignment="center")
+        with guide:
+            eyebrow("A little note from Pawgress")
+            st.subheader("Your project, one paw-step at a time")
+            st.markdown(
+                "1. Create a project and choose a dog or cat.\n"
+                "2. Review the AI plan and save it.\n"
+                "3. Use **Timeline & Focus** to work and update tasks.\n"
+                "4. Spend earned treats in your pet’s house.\n"
+                "5. Edit your plan in **Project Settings**.\n"
+                "6. Celebrate your finish, then archive the project."
+            )
+            st.caption(
+                "Your AI can suggest schedules and explain saved records. It never silently edits your project."
+            )
+        with companions:
+            dog, cat = st.columns(2, gap="small")
+            dog.image(str(ROOT / "assets" / "idle.webp"), caption="Dog buddy", width="stretch")
+            cat.image(
+                str(ROOT / "assets" / "cat_companion.webp"),
+                caption="Cat buddy",
+                width="stretch",
+            )
+            st.caption("Choose your companion when you start a project.")
     columns = st.columns(3)
     for col, label, route in zip(
         columns,
@@ -1083,13 +1108,6 @@ def home_page():
                 st.session_state.setup_pet_name = random_pet_name()
                 st.session_state.setup_pet_type = "dog"
             st.rerun()
-    with st.expander("How to use Pawgress"):
-        st.markdown(
-            "1. Create a project and choose a dog or cat.\n2. Review the AI plan and save it.\n3. Use Timeline & Focus to work and update tasks.\n4. Spend earned treat points in your pet’s house.\n5. Edit the plan in Project Settings.\n6. Review your completion summary and archive when finished."
-        )
-        st.caption(
-            "AI can suggest schedules and explain saved records. Review its suggestions; chat does not silently edit your project."
-        )
 
 
 def project_list(archived=False):
