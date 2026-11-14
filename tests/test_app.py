@@ -445,7 +445,12 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     assert 'class="pg-room-feature pg-house-rug"' in scene
     assert 'class="pg-room-feature pg-house-shelf"' in scene
     assert 'class="pg-room-feature pg-house-lights"' in scene
-    assert 'class="pg-room-feature pg-decor-garland"' in scene
+    assert 'class="pg-room-feature pg-decor-toys"' in scene
+    assert "data:image/svg+xml;base64," in scene
+    assert 'aria-label="Pet toy decorations, level 3"' in scene
+    assert 'class="pg-pet-toy pg-pet-toy-bone"' in scene
+    assert 'class="pg-pet-toy pg-pet-toy-fish"' in scene
+    assert 'class="pg-pet-toy pg-pet-toy-yarn"' in scene
     assert 'class="pg-room-feature pg-decor-frame"' in scene
     assert 'class="pg-room-feature pg-decor-plant"' in scene
     assert "🌿" not in scene
