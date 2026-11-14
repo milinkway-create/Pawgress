@@ -136,6 +136,17 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "earn a treat"):
             self.workspace.feed_pet(self.project_id)
 
+    def test_skipped_work_does_not_block_required_milestone_pet_reward(self):
+        first, second = [task["id"] for task in self.tasks]
+        self.workspace.set_task_skipped(self.project_id, first, True)
+        self.workspace.update_task(self.project_id, second, "done")
+        reward = self.workspace.companion(self.project_id)
+        self.assertTrue(reward["bed"])
+        self.assertEqual(
+            reward["earned_milestones"],
+            [self.workspace.snapshot(self.project_id)["milestones"][0]["id"]],
+        )
+
     def test_focus_survives_restart_and_end_never_completes_task_or_earns_reward(self):
         active = self.workspace.start_focus(self.project_id, self.tasks[0]["id"], now=self.start)
         restarted = Workspace(self.path)
