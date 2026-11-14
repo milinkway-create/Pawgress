@@ -40,6 +40,8 @@ class Task(TypedDict):
     estimated_minutes: int | None
     duration_days: int
     depends_on: list[int]
+    estimated_cost: float | None
+    daily_work: list[dict[str, int | str]]
     completed_at: str | None
 
 
