@@ -234,12 +234,14 @@ def goal_form() -> None:
                 "Project start date",
                 value=planning_start_day(),
                 min_value=planning_start_day(),
+                format="YYYY-MM-DD",
                 key="goal_start",
             )
             deadline = st.date_input(
                 "Target date",
-                value=local_today() + timedelta(days=21),
+                value=planning_start_day() + timedelta(days=21),
                 min_value=planning_start_day(),
+                format="YYYY-MM-DD",
                 key="goal_deadline",
             )
             with st.expander("Availability and resource limits"):
@@ -412,12 +414,14 @@ def review_plan() -> None:
                     "Project start date",
                     value=date.fromisoformat(draft["start_date"]),
                     min_value=planning_start_day(),
+                    format="YYYY-MM-DD",
                     key=f"project_start_{token}",
                 )
             deadline = st.date_input(
                 "Project deadline",
                 value=date.fromisoformat(draft["deadline"]),
                 min_value=local_today(),
+                format="YYYY-MM-DD",
             )
             milestones = []
             for index, milestone in enumerate(draft["plan"]["milestones"]):
@@ -434,11 +438,13 @@ def review_plan() -> None:
                         phase_start = st.date_input(
                             f"Milestone {index + 1} start",
                             value=date.fromisoformat(milestone["start_date"]),
+                            format="YYYY-MM-DD",
                             key=f"m_start_{token}_{index}",
                         )
                     due = st.date_input(
                         f"Milestone {index + 1} target",
                         value=date.fromisoformat(milestone["due_date"]),
+                        format="YYYY-MM-DD",
                         key=f"m_due_{token}_{index}",
                     )
                     if phase_start is not None:
@@ -472,7 +478,7 @@ def review_plan() -> None:
                                 "Task", required=True, max_chars=200
                             ),
                             "due_date": st.column_config.DateColumn(
-                                "Target date", required=True, format="MMM D, YYYY"
+                                "Target date", required=True, format="YYYY-MM-DD"
                             ),
                         },
                     )
@@ -600,12 +606,12 @@ def review_plan() -> None:
 def manage_project(snapshot: dict, *, expanded=False) -> None:
     project = snapshot["project"]
     project_id = project["id"]
-    with st.expander("Manage project · edit details, dates or delete", expanded=expanded):
+    with st.expander("Project details and actions", expanded=expanded):
         st.markdown("**Edit existing project**")
         st.caption(
-            "Edit the saved project below, then save your changes. Completion, focus history and rewards are preserved. Changing the goal edits its description; it does not generate a new plan."
+            "Change the project name, goal, milestone labels, or task names here. Deadline and schedule changes use the separate adjustment choices below."
         )
-        with st.form(f"project_dates_{project_id}"):
+        with st.form(f"project_details_{project_id}"):
             title = st.text_input(
                 "Project name",
                 value=project["display_name"],
@@ -614,18 +620,6 @@ def manage_project(snapshot: dict, *, expanded=False) -> None:
             )
             goal = st.text_area(
                 "Project goal", value=project["goal"], key=f"edit_goal_{project_id}", max_chars=3000
-            )
-            project_start = st.date_input(
-                "Project start date",
-                value=date.fromisoformat(project["start_date"])
-                if project.get("start_date")
-                else None,
-                key=f"edit_start_{project_id}",
-            )
-            deadline = st.date_input(
-                "Project deadline",
-                value=date.fromisoformat(project["deadline"]),
-                key=f"edit_deadline_{project_id}",
             )
             milestone_changes, task_changes = {}, {}
             with st.expander("Edit milestones and tasks"):
@@ -641,24 +635,9 @@ def manage_project(snapshot: dict, *, expanded=False) -> None:
                         value=phase.get("rationale") or "",
                         key=f"edit_phase_reason_{project_id}_{phase['id']}",
                     )
-                    start, end = st.columns(2)
-                    phase_start = start.date_input(
-                        f"Start · {phase['title']}",
-                        value=date.fromisoformat(phase["start_date"])
-                        if phase.get("start_date")
-                        else None,
-                        key=f"edit_phase_start_{project_id}_{phase['id']}",
-                    )
-                    phase_end = end.date_input(
-                        f"End · {phase['title']}",
-                        value=date.fromisoformat(phase["due_date"]),
-                        key=f"edit_phase_end_{project_id}_{phase['id']}",
-                    )
                     milestone_changes[phase["id"]] = {
                         "title": phase_title,
                         "rationale": rationale.strip() or None,
-                        "start_date": phase_start,
-                        "due_date": phase_end,
                     }
                     for task in snapshot["tasks"]:
                         if task["milestone_id"] == phase["id"]:
@@ -667,25 +646,18 @@ def manage_project(snapshot: dict, *, expanded=False) -> None:
                                 value=task["title"],
                                 key=f"edit_task_title_{project_id}_{task['id']}",
                             )
-                            task_due = st.date_input(
-                                f"Due · {task['title']}",
-                                value=date.fromisoformat(task["due_date"]),
-                                key=f"edit_task_due_{project_id}_{task['id']}",
-                            )
-                            task_changes[task["id"]] = {"title": task_title, "due_date": task_due}
-            save = st.form_submit_button("Save project changes", type="primary")
+                            task_changes[task["id"]] = {"title": task_title}
+            save = st.form_submit_button("Save project details", type="primary")
         if save:
             try:
                 workspace().update_project(
                     project_id,
                     title=title,
                     goal=goal,
-                    start_date=project_start,
-                    deadline=deadline,
                     milestone_changes=milestone_changes,
                     task_changes=task_changes,
                 )
-                notice("Project changes saved. Your progress and chat now use the updated project.")
+                notice("Project details saved. Deadline changes are handled separately below.")
                 st.rerun()
             except (ValueError, KeyError, sqlite3.Error) as error:
                 display_error(error)
@@ -734,6 +706,64 @@ def live_focus_clock(project_id):
             st.info("Target reached. End the session to save; active time continues until then.")
 
 
+def toggle_focus(project_id):
+    active = workspace().active_focus()
+    if active and active["project_id"] == project_id:
+        workspace().pause_focus(active["token"], resume=bool(active.get("paused")))
+
+
+def end_focus(project_id):
+    active = workspace().active_focus()
+    if not active or active["project_id"] != project_id:
+        return
+    session = workspace().finish_focus(active["token"])
+    st.session_state.finished_focus = {
+        "project_id": project_id,
+        "task_id": active["task_id"],
+        "seconds": session["duration_seconds"],
+    }
+
+
+def start_focus(project_id):
+    selected = st.session_state.get(f"focus_task_{project_id}")
+    if selected is None:
+        return
+    try:
+        snapshot = workspace().snapshot(project_id)
+        available = {
+            task["id"]
+            for task in snapshot["tasks"]
+            if task["status"] != "done" and not task.get("skipped")
+        }
+        if selected not in available:
+            raise ValueError("Choose an unfinished task before starting focus.")
+        workspace().start_focus(project_id, selected)
+        st.session_state.pop("focus_start_error", None)
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        st.session_state.focus_start_error = str(error)
+
+
+def save_focus_result(project_id):
+    finished = st.session_state.get("finished_focus")
+    if not finished or finished["project_id"] != project_id:
+        return
+    status = st.session_state.get("focus_finish_choice", "Leave unchanged")
+    try:
+        if status != "Leave unchanged":
+            workspace().update_task(
+                project_id,
+                finished["task_id"],
+                "done" if status == "Completed" else "in_progress",
+            )
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        st.session_state.focus_result_error = str(error)
+        return
+    st.session_state.pop("finished_focus", None)
+    st.session_state.pop("focus_finish_choice", None)
+    st.session_state.pop("focus_result_error", None)
+
+
+@st.fragment
 def focus_panel(project_id: int) -> None:
     ws = workspace()
     snapshot = ws.snapshot(project_id)
@@ -747,55 +777,52 @@ def focus_panel(project_id: int) -> None:
             return
         task = next(t for t in snapshot["tasks"] if t["id"] == active["task_id"])
         st.write(f"**{task['title']}**")
-        live_focus_clock(project_id)
         pause = "Resume focus" if active.get("paused") else "Pause focus"
-        if st.button(pause):
-            ws.pause_focus(active["token"], resume=bool(active.get("paused")))
-            st.rerun()
-        if st.button("End focus session", disabled=ws.focus_elapsed(active) < 1):
-            session = ws.finish_focus(active["token"])
-            st.session_state.finished_focus = {
-                "project_id": project_id,
-                "task_id": active["task_id"],
-                "seconds": session["duration_seconds"],
-            }
-            st.rerun()
+        controls = st.columns([1, 1, 3])
+        controls[0].button(pause, on_click=toggle_focus, args=(project_id,))
+        controls[1].button(
+            "End session",
+            disabled=ws.focus_elapsed(active) < 1,
+            on_click=end_focus,
+            args=(project_id,),
+        )
     else:
         finished = st.session_state.get("finished_focus")
+        if error := st.session_state.pop("focus_start_error", None):
+            st.error(error)
         if finished and finished["project_id"] == project_id:
             st.success(
                 f"Saved {duration(finished['seconds'])} of focused time. Pauses are excluded."
             )
-            status = st.radio(
-                "Update the focused task?",
-                ["Keep current status", "Mark as In Progress", "Mark as Completed"],
+            if error := st.session_state.pop("focus_result_error", None):
+                st.error(error)
+            st.radio(
+                "After this session",
+                ["Leave unchanged", "In Progress", "Completed"],
                 key="focus_finish_choice",
             )
-            if st.button("Confirm session result"):
-                if status != "Keep current status":
-                    ws.update_task(
-                        project_id,
-                        finished["task_id"],
-                        "done" if status == "Mark as Completed" else "in_progress",
-                    )
-                st.session_state.pop("finished_focus", None)
-                st.session_state.pop("focus_finish_choice", None)
-                st.rerun()
-        tasks = [t for t in snapshot["tasks"] if t["status"] != "done"]
+            st.button("Save session choice", on_click=save_focus_result, args=(project_id,))
+        tasks = [t for t in snapshot["tasks"] if t["status"] != "done" and not t.get("skipped")]
         if tasks:
             lookup = {t["id"]: t for t in tasks}
-            selected = st.selectbox(
+            task_key = f"focus_task_{project_id}"
+            if st.session_state.get(task_key) not in lookup:
+                st.session_state[task_key] = tasks[0]["id"]
+            st.selectbox(
                 "Task to focus on",
                 list(lookup),
                 format_func=lambda i: lookup[i]["title"],
-                key=f"focus_task_{project_id}",
+                key=task_key,
             )
             st.caption(
                 f"Target: {preferences()['focus_minutes']} minutes. Ending focus never automatically completes a task."
             )
-            if st.button("Start focus session", type="primary"):
-                ws.start_focus(project_id, selected)
-                st.rerun()
+            st.button(
+                "Start focus session",
+                type="primary",
+                on_click=start_focus,
+                args=(project_id,),
+            )
         else:
             st.info("No unfinished tasks. Review completion below.")
 
@@ -1103,12 +1130,12 @@ def go_project(project_id):
 
 
 def home_page():
-    st.title("Small steps. A little company.")
+    st.title("Welcome to Pawgress")
     st.write("Create an AI plan, make progress, and build a home with your companion.")
     columns = st.columns(3)
     for col, label, route in zip(
         columns,
-        ["Create New Project", "Active Projects", "Archived Projects"],
+        ["New project", "Open active projects", "View archived projects"],
         ["create", "active", "archived"],
     ):
         if col.button(label, width="stretch"):
@@ -1127,7 +1154,7 @@ def home_page():
 
 
 def project_list(archived=False):
-    st.title("Archived Projects" if archived else "Active Projects")
+    st.title("Archived projects" if archived else "Your active projects")
     projects = [p for p in workspace().list_projects() if p["archived"] == archived]
     if not projects:
         st.info("No projects here yet.")
@@ -1137,7 +1164,7 @@ def project_list(archived=False):
             st.caption(
                 f"Deadline: {project['deadline']} · {'Read-only archive' if archived else 'Active'}"
             )
-            if st.button("Open project", key=f"open_{project['id']}"):
+            if st.button("Open", key=f"open_{project['id']}"):
                 go_project(project["id"])
 
 
@@ -1237,6 +1264,43 @@ def save_task_status(project_id, task_id):
         st.session_state.task_update_error = str(error)
 
 
+def save_task_skipped(project_id, task_id):
+    key = f"task_skipped_{project_id}_{task_id}"
+    try:
+        workspace().set_task_skipped(project_id, task_id, st.session_state[key])
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        st.session_state.task_update_error = str(error)
+
+
+def save_bulk_update(project_id):
+    try:
+        workspace().update_tasks(
+            project_id,
+            st.session_state.get(f"bulk_ids_{project_id}", []),
+            st.session_state.get(f"bulk_status_{project_id}", "not_started"),
+        )
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        st.session_state.task_update_error = str(error)
+
+
+def save_bulk_delete(project_id):
+    try:
+        workspace().delete_tasks(project_id, st.session_state.get(f"bulk_ids_{project_id}", []))
+        st.session_state[f"bulk_ids_{project_id}"] = []
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        st.session_state.task_update_error = str(error)
+
+
+def save_bulk_skip(project_id):
+    try:
+        workspace().set_tasks_skipped(
+            project_id, st.session_state.get(f"bulk_ids_{project_id}", []), True
+        )
+        st.session_state[f"bulk_ids_{project_id}"] = []
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        st.session_state.task_update_error = str(error)
+
+
 @st.fragment
 def execution_tasks(project_id):
     ws = workspace()
@@ -1293,43 +1357,43 @@ def execution_tasks(project_id):
     if not filtered:
         st.info("No tasks match these filters.")
     for task in filtered:
-        with st.form(f"task_form_{task['id']}"):
-            st.write(f"**{task['title']}**")
+        summary = (
+            f"{task['title']}  ·  {pretty_day(task['due_date'])}  ·  "
+            f"{STATUS_LABELS[task['status']]}" + ("  ·  Unnecessary" if task.get("skipped") else "")
+        )
+        with st.expander(summary, expanded=False):
+            deps = [
+                next((other["title"] for other in tasks if other["id"] == dep), f"task {dep}")
+                for dep in task.get("depends_on", [])
+            ]
             st.caption(
-                f"{names[task['milestone_id']]} · {task['due_date']} · Priority: {snapshot['priorities'].get(str(task['id']), 'normal')}"
-                + (" · Unnecessary (excluded from progress)" if task.get("skipped") else "")
-                + (
-                    " · Prerequisites: "
-                    + ", ".join(
-                        next(
-                            (other["title"] for other in tasks if other["id"] == dep), f"task {dep}"
-                        )
-                        for dep in task.get("depends_on", [])
-                    )
-                    if task.get("depends_on")
-                    else ""
+                f"{names[task['milestone_id']]} · Due {pretty_day(task['due_date'])} · "
+                f"Priority: {snapshot['priorities'].get(str(task['id']), 'normal')}"
+                + (" · Prerequisites: " + ", ".join(deps) if deps else "")
+            )
+            with st.form(f"task_form_{task['id']}"):
+                left, right = st.columns([3, 1], vertical_alignment="bottom")
+                left.selectbox(
+                    "Status",
+                    list(STATUS_LABELS),
+                    index=list(STATUS_LABELS).index(task["status"]),
+                    format_func=STATUS_LABELS.get,
+                    key=f"task_status_{project_id}_{task['id']}",
                 )
-            )
-            st.selectbox(
-                "Status",
-                list(STATUS_LABELS),
-                index=list(STATUS_LABELS).index(task["status"]),
-                format_func=STATUS_LABELS.get,
-                key=f"task_status_{project_id}_{task['id']}",
-            )
-            st.form_submit_button(
-                "Update",
-                key=f"update_{task['id']}",
-                on_click=save_task_status,
+                right.form_submit_button(
+                    "Save status",
+                    key=f"update_{task['id']}",
+                    on_click=save_task_status,
+                    args=(project_id, task["id"]),
+                    width="stretch",
+                )
+            st.checkbox(
+                "Mark unnecessary (excluded from progress)",
+                value=bool(task.get("skipped")),
+                key=f"task_skipped_{project_id}_{task['id']}",
+                on_change=save_task_skipped,
                 args=(project_id, task["id"]),
             )
-        if st.checkbox(
-            "Mark unnecessary",
-            value=bool(task.get("skipped")),
-            key=f"task_skipped_{project_id}_{task['id']}",
-        ) != bool(task.get("skipped")):
-            ws.set_task_skipped(project_id, task["id"], not bool(task.get("skipped")))
-            st.rerun()
     lookup = {t["id"]: t for t in filtered}
     ids = st.multiselect(
         "Select tasks for bulk update",
@@ -1348,32 +1412,32 @@ def execution_tasks(project_id):
         f"Confirm updating these {len(ids)} selected tasks.",
         key=f"bulk_confirm_{project_id}_{','.join(map(str, sorted(ids)))}_{new_status}",
     )
-    if st.button("Apply bulk update", disabled=not ids or not confirm):
-        try:
-            ws.update_tasks(project_id, ids, new_status)
-            st.rerun()
-        except (ValueError, KeyError, sqlite3.Error) as error:
-            st.error(str(error))
+    st.button(
+        "Apply bulk update",
+        disabled=not ids or not confirm,
+        on_click=save_bulk_update,
+        args=(project_id,),
+    )
     delete_confirm = st.checkbox(
         f"Confirm removing these {len(ids)} tasks from the active project. Saved task and focus history will be retained.",
         key=f"bulk_delete_confirm_{project_id}_{','.join(map(str, sorted(ids)))}",
     )
-    if st.button("Delete selected tasks", disabled=not ids or not delete_confirm):
-        try:
-            ws.delete_tasks(project_id, ids)
-            st.rerun()
-        except (ValueError, KeyError, sqlite3.Error) as error:
-            st.error(str(error))
+    st.button(
+        "Delete selected tasks",
+        disabled=not ids or not delete_confirm,
+        on_click=save_bulk_delete,
+        args=(project_id,),
+    )
     skip_confirm = st.checkbox(
         f"Confirm marking these {len(ids)} selected tasks unnecessary.",
         key=f"bulk_skip_confirm_{project_id}_{','.join(map(str, sorted(ids)))}",
     )
-    if st.button("Mark selected unnecessary", disabled=not ids or not skip_confirm):
-        try:
-            ws.set_tasks_skipped(project_id, ids, True)
-            st.rerun()
-        except (ValueError, KeyError, sqlite3.Error) as error:
-            st.error(str(error))
+    st.button(
+        "Mark selected unnecessary",
+        disabled=not ids or not skip_confirm,
+        on_click=save_bulk_skip,
+        args=(project_id,),
+    )
     st.caption(
         "Skipped tasks remain saved but leave the progress denominator. Deleted tasks and their linked focus records are removed. Completed tasks count toward progress; blocked tasks remain unfinished and can block dependent tasks."
     )
@@ -1554,34 +1618,119 @@ def record_editor(project_id):
 def replanning_panel(project_id):
     ws = workspace()
     snapshot = ws.snapshot(project_id)
-    with st.expander("AI-assisted deadline replanning"):
+    project = snapshot["project"]
+    current_deadline = date.fromisoformat(project["deadline"])
+    with st.expander("Edit project deadline and schedule", expanded=True):
         st.caption(
-            "Manual edits are above. This alternative asks AI to propose dates for existing work. Completed task dates and IDs are preserved; nothing is applied until you approve."
+            f"Current saved deadline: {pretty_day(project['deadline'])}. Choose a new date and an adjustment method. Your saved schedule stays unchanged until you save manual dates or approve an AI proposal."
+        )
+        method = st.radio(
+            "Deadline adjustment method",
+            ["Manual Adjustment", "AI-Assisted Replanning"],
+            horizontal=True,
+            key=f"deadline_method_{project_id}",
         )
         deadline = st.date_input(
-            "Proposed project deadline",
-            value=date.fromisoformat(snapshot["project"]["deadline"]),
+            "New project deadline",
+            value=current_deadline,
             key=f"replan_deadline_{project_id}",
             format="YYYY-MM-DD",
+            help="A later date extends the available window; an earlier date shortens it and may make the remaining work infeasible.",
         )
-        if st.button("Propose revised schedule"):
-            signature = ws.replan_signature(project_id)
-            prefs = preferences()
-            with st.spinner("Reviewing remaining work…"):
-                proposal = propose_replan(
-                    snapshot,
-                    deadline.isoformat(),
-                    model=prefs["model"],
-                    client=AgentClient(host=prefs["ollama_host"], timeout=180),
-                    as_of=local_today(),
+        if method == "Manual Adjustment":
+            st.caption(
+                "Set dates for each milestone and unfinished required task. Completed tasks and unnecessary tasks keep their saved dates and states."
+            )
+            milestone_dates, task_dates = {}, {}
+            with st.form(f"manual_deadline_{project_id}"):
+                for phase in snapshot["milestones"]:
+                    st.markdown(f"**{escape(phase['title'])}**")
+                    if phase.get("start_date"):
+                        phase_start = st.date_input(
+                            f"Start · {phase['title']}",
+                            value=date.fromisoformat(phase["start_date"]),
+                            format="YYYY-MM-DD",
+                            key=f"manual_phase_start_{project_id}_{phase['id']}",
+                        )
+                        milestone_dates[phase["id"]] = {"start_date": phase_start}
+                    else:
+                        st.caption(
+                            f"Starts with the project · {project.get('start_date') or 'start date not set'}"
+                        )
+                        milestone_dates[phase["id"]] = {}
+                    phase_end = st.date_input(
+                        f"End · {phase['title']}",
+                        value=date.fromisoformat(phase["due_date"]),
+                        format="YYYY-MM-DD",
+                        key=f"manual_phase_end_{project_id}_{phase['id']}",
+                    )
+                    milestone_dates[phase["id"]]["due_date"] = phase_end
+                    for task in snapshot["tasks"]:
+                        if task["milestone_id"] != phase["id"]:
+                            continue
+                        if task["status"] == "done" or task.get("skipped"):
+                            marker = "Completed" if task["status"] == "done" else "Unnecessary"
+                            st.caption(
+                                f"{task['title']} · {marker} · due {pretty_day(task['due_date'])} (unchanged)"
+                            )
+                        else:
+                            task_dates[task["id"]] = st.date_input(
+                                f"Task date · {task['title']}",
+                                value=date.fromisoformat(task["due_date"]),
+                                format="YYYY-MM-DD",
+                                key=f"manual_task_due_{project_id}_{task['id']}",
+                            )
+                save_manual = st.form_submit_button(
+                    "Save manual deadline and dates", type="primary"
                 )
-            st.session_state[f"replan_{project_id}"] = {
-                "proposal": proposal,
-                "signature": signature,
-            }
+            if save_manual:
+                try:
+                    ws.update_project_dates(
+                        project_id,
+                        deadline,
+                        milestone_dates=milestone_dates,
+                        task_dates=task_dates,
+                    )
+                    st.session_state.pop(f"replan_{project_id}", None)
+                    notice("Manual deadline and schedule changes were saved.")
+                    st.rerun()
+                except (ValueError, KeyError, sqlite3.Error) as error:
+                    st.error(f"Manual dates were not saved: {error}")
+        else:
+            st.caption(
+                "AI reviews the saved deadline, remaining required work, completed tasks, and dependencies. It proposes dates only; project details, task states, focus records, and rewards are not changed by generating a proposal."
+            )
+            if st.button(
+                "Generate AI schedule proposal",
+                disabled=deadline == current_deadline,
+                key=f"generate_replan_{project_id}",
+            ):
+                try:
+                    signature = ws.replan_signature(project_id)
+                    prefs = preferences()
+                    with st.spinner("Reviewing remaining work and dependencies…"):
+                        proposal = propose_replan(
+                            snapshot,
+                            deadline.isoformat(),
+                            model=prefs["model"],
+                            client=AgentClient(host=prefs["ollama_host"], timeout=180),
+                            as_of=local_today(),
+                        )
+                    st.session_state[f"replan_{project_id}"] = {
+                        "proposal": proposal,
+                        "signature": signature,
+                    }
+                    st.rerun()
+                except (ValueError, KeyError, ModelError) as error:
+                    st.error(f"No proposal was saved: {error}")
         saved = st.session_state.get(f"replan_{project_id}")
-        if saved:
+        if method == "AI-Assisted Replanning" and saved:
             proposal = saved["proposal"]
+            current_signature = ws.replan_signature(project_id)
+            matches_deadline = proposal["deadline"] == deadline.isoformat()
+            matches_saved_state = saved["signature"] == current_signature
+            st.subheader("Review proposed changes")
+            st.caption("This is a preview. Nothing is saved unless you approve the proposal below.")
             st.write(proposal["explanation"])
             by_id = {t["id"]: t for t in snapshot["tasks"]}
             st.dataframe(
@@ -1590,17 +1739,39 @@ def replanning_panel(project_id):
                         "Task": by_id[int(i)]["title"] if int(i) in by_id else "Removed task",
                         "Current": by_id[int(i)]["due_date"] if int(i) in by_id else "—",
                         "Proposed": due,
+                        "Status": STATUS_LABELS.get(by_id[int(i)]["status"], "Unknown")
+                        if int(i) in by_id
+                        else "Unknown",
                     }
-                    for i, due in proposal["task_dates"].items()
+                    for i, due in {
+                        str(task["id"]): proposal["task_dates"].get(
+                            str(task["id"]), task["due_date"]
+                        )
+                        for task in snapshot["tasks"]
+                    }.items()
                 ],
                 hide_index=True,
             )
-            st.write(f"Proposed project deadline: {proposal['deadline']}")
+            st.write(
+                f"Current project deadline: {project['deadline']} · Proposed deadline: {proposal['deadline']}"
+            )
             st.dataframe(
                 [
                     {
                         "Milestone": next(
                             (m["title"] for m in snapshot["milestones"] if m["id"] == int(i)), i
+                        ),
+                        "Current start": next(
+                            (
+                                m.get("start_date")
+                                for m in snapshot["milestones"]
+                                if m["id"] == int(i)
+                            ),
+                            None,
+                        ),
+                        "Current end": next(
+                            (m["due_date"] for m in snapshot["milestones"] if m["id"] == int(i)),
+                            None,
                         ),
                         **dates,
                     }
@@ -1612,12 +1783,32 @@ def replanning_panel(project_id):
                 "I reviewed the revised dates and approve saving them.",
                 key=f"approve_replan_{project_id}",
             )
-            if st.button("Apply revised schedule", disabled=not approved):
-                ws.apply_replan(project_id, proposal, saved["signature"])
+            if not matches_deadline:
+                st.warning(
+                    "The selected deadline changed. Generate a proposal for this date before approving."
+                )
+            if not matches_saved_state:
+                st.warning(
+                    "Saved project data changed since this preview. Generate a fresh proposal before approving."
+                )
+            if st.button(
+                "Approve and save revised schedule",
+                disabled=not approved or not matches_deadline or not matches_saved_state,
+                key=f"apply_replan_{project_id}",
+            ):
+                try:
+                    ws.apply_replan(project_id, proposal, saved["signature"])
+                    st.session_state.pop(f"replan_{project_id}", None)
+                    notice(
+                        "Approved AI schedule changes were saved. Completed task states and history were preserved."
+                    )
+                    st.rerun()
+                except (ValueError, KeyError, sqlite3.Error) as error:
+                    st.error(f"Proposal was not saved: {error}")
+            if st.button("Reject proposal", key=f"reject_replan_{project_id}"):
                 st.session_state.pop(f"replan_{project_id}", None)
-                st.rerun()
-            if st.button("Reject proposal"):
-                st.session_state.pop(f"replan_{project_id}", None)
+                st.session_state.pop(f"approve_replan_{project_id}", None)
+                notice("AI proposal rejected. Saved project dates were not changed.")
                 st.rerun()
 
 
@@ -1661,13 +1852,13 @@ def sidebar(projects):
     selected = st.session_state.project_picker
     with st.sidebar:
         st.markdown("## 🐾 Pawgress")
-        if st.button("Home"):
+        if st.button("Welcome / Projects"):
             st.session_state.route = "home"
             st.session_state.pop("draft", None)
             st.rerun()
         if selected is not None:
             chosen = st.selectbox(
-                "Open project",
+                "Choose project",
                 list(ids),
                 key="project_switch",
                 index=list(ids).index(selected),
@@ -1739,6 +1930,7 @@ def main():
                         saved_timeline(snapshot, ws.assessment(selected, as_of=local_today()))
                     else:
                         focus_panel(selected)
+                        live_focus_clock(selected)
                         execution_tasks(selected)
                     focus_history(ws.snapshot(selected))
                 elif nav == "Project Settings":

@@ -15,8 +15,8 @@ def run_app(open_saved=True):
     assert not app.exception
     path = os.environ.get("PAWGRESS_DB_PATH")
     if open_saved and path and Workspace(path).list_projects():
-        next(b for b in app.button if b.label == "Active Projects").click().run()
-        opens = [b for b in app.button if b.label == "Open project"]
+        next(b for b in app.button if b.label == "Open active projects").click().run()
+        opens = [b for b in app.button if b.label == "Open"]
         if opens:
             opens[0].click().run()
     assert not app.exception
@@ -30,17 +30,31 @@ def navigate(app, section):
 
 
 def button(app, label):
-    if label == "New project":
-        next(b for b in app.button if b.label == "Home").click().run()
-        label = "Create New Project"
+    if label in {"New project", "Create New Project"}:
+        next(b for b in app.button if b.label == "Welcome / Projects").click().run()
+        label = "New project"
     if label == "Explore with an example" and not any(b.label == label for b in app.button):
         button(app, "New project").click().run()
     if label == "Edit selected project":
         navigate(app, "Project Settings")
         # The settings page itself is the explicit edit entry.
-        return next(b for b in app.button if b.label == "Save project changes")
+        return next(b for b in app.button if b.label == "Save project details")
     if label == "Back to idle":
-        label = "Confirm session result"
+        label = "Save session choice"
+    if label == "Confirm session result":
+        label = "Save session choice"
+    if label == "End focus session":
+        label = "End session"
     if label == "Return to focus":
         label = "Return to active focus"
+    if label == "Home":
+        label = "Welcome / Projects"
+    if label == "Archived Projects":
+        label = "View archived projects"
+    if label == "Active Projects":
+        label = "Open active projects"
+    if label == "Open project":
+        label = "Open"
+    if label == "Save project changes":
+        label = "Save project details"
     return next(item for item in app.button if item.label == label)

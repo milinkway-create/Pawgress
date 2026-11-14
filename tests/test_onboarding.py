@@ -16,7 +16,7 @@ def empty_workspace(tmp_path, monkeypatch):
 
 def test_welcome_has_three_routes_and_never_writes_a_project(empty_workspace):
     app = run_app(False)
-    assert {"Create New Project", "Active Projects", "Archived Projects"} <= {
+    assert {"New project", "Open active projects", "View archived projects"} <= {
         b.label for b in app.button
     }
     assert not empty_workspace.list_projects()
@@ -28,6 +28,24 @@ def test_welcome_has_three_routes_and_never_writes_a_project(empty_workspace):
     button(app, "Home").click().run()
     button(app, "Archived Projects").click().run()
     assert not app.exception
+
+
+def test_new_project_date_controls_keep_selected_calendar_days(empty_workspace):
+    from datetime import date, timedelta
+
+    app = run_app(False)
+    button(app, "New project").click().run()
+    intended_start = date.today() + timedelta(days=2)
+    intended_deadline = intended_start + timedelta(days=18)
+    app.date_input(key="goal_start").set_value(intended_start)
+    app.date_input(key="goal_deadline").set_value(intended_deadline)
+    button(app, "Generate plan").click().run()
+    assert not app.exception
+    assert app.date_input(key="goal_start").value == intended_start
+    assert app.date_input(key="goal_deadline").value == intended_deadline
+    assert app.date_input(key="goal_start").format == "YYYY-MM-DD"
+    assert app.date_input(key="goal_deadline").format == "YYYY-MM-DD"
+    assert not empty_workspace.list_projects()
 
 
 def test_example_still_requires_review_and_saves_project_pet(empty_workspace):
@@ -49,7 +67,7 @@ def test_example_still_requires_review_and_saves_project_pet(empty_workspace):
         "name": "Olive",
         "room": "Inside",
     }
-    assert not any(b.label == "Update" for b in app.button)
+    assert not any(b.label == "Save status" for b in app.button)
 
 
 def test_archive_ui_preserves_summary_and_disables_edits(empty_workspace):
@@ -66,7 +84,7 @@ def test_archive_ui_preserves_summary_and_disables_edits(empty_workspace):
     assert empty_workspace.snapshot(pid)["project"]["archived"]
     button(app, "Open project").click().run()
     navigate(app, "Project Settings")
-    assert not any(b.label == "Save project changes" for b in app.button)
+    assert not any(b.label == "Save project details" for b in app.button)
     assert not app.chat_input
     navigate(app, "Coco's House")
     assert button(app, "Give a treat").disabled

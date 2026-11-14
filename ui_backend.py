@@ -891,6 +891,7 @@ class Workspace:
         from validation import planning_window, prepare_milestones
 
         deadline, start = planning_window(project["deadline"], project.get("start_date"))
+        validated_phases = []
         for phase in snapshot["milestones"]:
             end = calendar_day(phase["due_date"], "Milestone deadline")
             begin = (
@@ -901,10 +902,18 @@ class Workspace:
             if end > deadline or (begin and (end < begin or (start and begin < start))):
                 raise ValueError("Milestone dates must fit inside the project window.")
             tasks = [t for t in snapshot["tasks"] if t["milestone_id"] == phase["id"]]
-            if tasks:
-                prepare_milestones(
-                    [{**phase, "tasks": tasks}], deadline, start_date=start, reset_status=True
-                )
+            validated_phases.append({**phase, "tasks": tasks})
+        if validated_phases:
+            # Validate dependencies across the whole project, including tasks in
+            # different milestones. Per-milestone validation misses cross-phase
+            # ordering errors when an approved replan is committed.
+            prepare_milestones(
+                validated_phases,
+                deadline,
+                start_date=start,
+                reset_status=True,
+                allow_empty=True,
+            )
 
     def replan_signature(self, project_id):
         with self._db() as db:
@@ -926,7 +935,9 @@ class Workspace:
             milestones = {m["id"]: m for m in snapshot["milestones"]}
             tasks = {t["id"]: t for t in snapshot["tasks"]}
             changes = proposal["task_dates"]
-            pending = {t["id"] for t in tasks.values() if t["status"] != "done"}
+            pending = {
+                t["id"] for t in tasks.values() if t["status"] != "done" and not t.get("skipped")
+            }
             if set(map(int, changes)) != pending:
                 raise ValueError("The proposal must cover every unfinished task exactly once.")
             for raw_id, due in changes.items():
