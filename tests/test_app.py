@@ -275,6 +275,7 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
         assert milestone["properties"]["start_day"]["type"] == "integer"
         task = milestone["properties"]["tasks"]["items"]
         assert task["properties"]["day"]["minimum"] == 1
+        assert task["required"] == ["title", "day", "duration_days", "depends_on"]
 
 
 def test_planning_start_day_respects_both_server_and_user_calendar(monkeypatch):
@@ -346,6 +347,164 @@ def test_model_replan_is_preview_only_then_explicit_apply(workspace):
     assert [t["id"] for t in workspace.snapshot(pid)["tasks"]] == [
         t["id"] for t in snapshot["tasks"]
     ]
+
+
+def _scheduled_plan(start, *, first_due, second_due, first_duration=1, second_duration=1):
+    end = start + timedelta(days=10)
+    return {
+        "milestones": [
+            {
+                "title": "Release",
+                "start_date": start.isoformat(),
+                "due_date": end.isoformat(),
+                "rationale": "Prepare, release, then review.",
+                "tasks": [
+                    {
+                        "title": "Publish release",
+                        "due_date": first_due.isoformat(),
+                        "duration_days": first_duration,
+                        "depends_on": [],
+                    },
+                    {
+                        "title": "Review after release",
+                        "due_date": second_due.isoformat(),
+                        "duration_days": second_duration,
+                        "depends_on": ["Publish release"],
+                    },
+                ],
+            }
+        ]
+    }
+
+
+def test_schedule_rejects_task_work_outside_milestone_boundaries():
+    start = date.today()
+    plan = _scheduled_plan(
+        start,
+        first_due=start + timedelta(days=2),
+        second_due=start + timedelta(days=4),
+        first_duration=3,
+    )
+    plan["milestones"][0]["start_date"] = (start + timedelta(days=1)).isoformat()
+    with pytest.raises(planner.PlanValidationError, match="starts before its milestone"):
+        planner.validate_plan(plan, (start + timedelta(days=10)).isoformat(), start_date=start)
+
+
+def test_calendar_offsets_are_inclusive_across_leap_day_and_weekday_boundary():
+    first_day = date(2024, 2, 28)
+    translated = planner._calendar_model_plan(
+        {
+            "milestones": [
+                {
+                    "title": "Week",
+                    "start_day": 1,
+                    "end_day": 3,
+                    "why": "Keep calendar dates exact.",
+                    "tasks": [
+                        {"title": "Prepare", "day": 1, "duration_days": 1, "depends_on": []},
+                        {"title": "Publish", "day": 3, "duration_days": 1, "depends_on": []},
+                    ],
+                }
+            ]
+        },
+        first_day,
+        3,
+    )
+    milestone = translated["milestones"][0]
+    assert milestone["start_date"] == "2024-02-28"
+    assert milestone["due_date"] == "2024-03-01"
+    assert date.fromisoformat(milestone["start_date"]).strftime("%A") == "Wednesday"
+    assert date.fromisoformat(milestone["due_date"]).strftime("%A") == "Friday"
+
+
+def test_schedule_rejects_dependency_overlap_and_accepts_independent_parallel_work():
+    start = date.today()
+    deadline = (start + timedelta(days=10)).isoformat()
+    impossible = _scheduled_plan(
+        start, first_due=start + timedelta(days=3), second_due=start + timedelta(days=3)
+    )
+    with pytest.raises(planner.PlanValidationError, match="starts before prerequisite"):
+        planner.validate_plan(impossible, deadline, start_date=start)
+
+    independent = _scheduled_plan(
+        start, first_due=start + timedelta(days=3), second_due=start + timedelta(days=3)
+    )
+    independent["milestones"][0]["tasks"][1]["title"] = "Independent metrics review"
+    independent["milestones"][0]["tasks"][1]["depends_on"] = []
+    clean = planner.validate_plan(independent, deadline, start_date=start)
+    assert (
+        clean["milestones"][0]["tasks"][0]["due_date"]
+        == clean["milestones"][0]["tasks"][1]["due_date"]
+    )
+
+
+def test_post_release_task_must_follow_release_and_dependencies_survive_storage(workspace):
+    start = date.today()
+    deadline = start + timedelta(days=10)
+    plan = _scheduled_plan(
+        start, first_due=start + timedelta(days=2), second_due=start + timedelta(days=3)
+    )
+    pid = workspace.save_plan(
+        "Release a product", deadline, plan, start_date=start, title="Product release"
+    )
+    stored = workspace.snapshot(pid)["tasks"]
+    assert stored[1]["depends_on"] == [stored[0]["id"]]
+    assert stored[0]["duration_days"] == 1
+
+    invalid = _scheduled_plan(
+        start, first_due=start + timedelta(days=2), second_due=start + timedelta(days=3)
+    )
+    invalid["milestones"][0]["tasks"][1]["depends_on"] = []
+    with pytest.raises(planner.PlanValidationError, match="must name its prerequisite"):
+        planner.validate_plan(invalid, deadline.isoformat(), start_date=start)
+
+
+def test_generation_revalidates_automatic_correction_until_valid():
+    start = date.today()
+    deadline = start + timedelta(days=10)
+    invalid = {
+        "milestones": [
+            {
+                "title": "Launch",
+                "start_day": 1,
+                "end_day": 7,
+                "why": "Prepare the release.",
+                "tasks": [
+                    {"title": "Release", "day": 3, "duration_days": 1, "depends_on": []},
+                    {
+                        "title": "Post-release review",
+                        "day": 3,
+                        "duration_days": 1,
+                        "depends_on": ["Release"],
+                    },
+                ],
+            }
+        ]
+    }
+    corrected = deepcopy(invalid)
+    corrected["milestones"][0]["tasks"][1]["day"] = 4
+
+    class Client:
+        def __init__(self):
+            self.replies = [invalid, corrected]
+
+        def chat(self, **kwargs):
+            return {"content": json.dumps(self.replies.pop(0))}
+
+    result = planner.generate_plan(
+        "Release a product", deadline.isoformat(), client=Client(), start_date=start
+    )
+    tasks = result["milestones"][0]["tasks"]
+    assert tasks[1]["due_date"] == (start + timedelta(days=3)).isoformat()
+
+
+def test_milestone_completion_requires_all_required_tasks_to_be_done(workspace):
+    pid = create_project(workspace)
+    snapshot = workspace.snapshot(pid)
+    workspace.update_task(pid, snapshot["tasks"][0]["id"], "done")
+    summary = workspace.completion_summary(pid)
+    assert summary["milestones"] == 0
+    assert not summary["complete"]
 
 
 def test_record_deletion_does_not_reuse_a_rewarded_task_id(workspace):
