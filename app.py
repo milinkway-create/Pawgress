@@ -339,7 +339,7 @@ def goal_form() -> None:
                         "plan": plan,
                         "source": "ai",
                         "milestone_detail": milestone_detail,
-                        "constraints": constraints,
+                        "constraints": plan.get("applied_constraints", constraints),
                         "token": uuid4().hex,
                         "pet_type": st.session_state.setup_pet_type,
                         "pet_name": st.session_state.setup_pet_name.strip() or random_pet_name(),
@@ -383,6 +383,27 @@ def review_plan() -> None:
             st.caption(
                 "Effort and cost figures below are AI estimates, not recorded actuals or quotes."
             )
+            constraints = draft.get("constraints", {})
+            constraint_labels = []
+            if constraints.get("unavailable_dates"):
+                constraint_labels.append(
+                    "Unavailable: " + ", ".join(constraints["unavailable_dates"])
+                )
+            if constraints.get("available_weekdays") != list(range(7)):
+                constraint_labels.append(
+                    "Available weekdays: "
+                    + ", ".join(WEEKDAYS[day] for day in constraints.get("available_weekdays", []))
+                )
+            if constraints.get("daily_capacity_minutes"):
+                constraint_labels.append(
+                    f"Daily limit: {constraints['daily_capacity_minutes'] / 60:g} h"
+                )
+            if constraints.get("budget_amount") is not None:
+                constraint_labels.append(
+                    f"Budget limit: {constraints['budget_amount']} {constraints.get('budget_currency', 'USD')}"
+                )
+            if constraint_labels:
+                st.caption("Validated constraints · " + " · ".join(constraint_labels))
         with st.form(f"review_{token}"):
             title = st.text_input("Project name", value=draft["title"], max_chars=100)
             project_start = None
