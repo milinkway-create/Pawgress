@@ -12,10 +12,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean
 
-from agent import OllamaClient, ask_project_agent, fixture_schedule_reader
 from evaluation.e2e import verify_plan
-from planner import PlanningClient, generate_plan, validate_plan
-from progress import assess_progress
+from pawgress.agent import OllamaClient, ask_project_agent, fixture_schedule_reader
+from pawgress.planner import PlanningClient, generate_plan, validate_plan
+from pawgress.progress import assess_progress
 
 # Fixed dates make runs comparable. These scenarios never write to the user's DB.
 START = "2030-01-01"
