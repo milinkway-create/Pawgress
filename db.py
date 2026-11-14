@@ -419,6 +419,14 @@ class PawgressDB:
         """Backward-compatible date-only entry point over the same edit transaction."""
         if task_dates is not None and not isinstance(task_dates, dict):
             raise ValueError("Timeline changes must be dictionaries keyed by saved IDs.")
+        snapshot = self.get_project_snapshot(project_id)
+        current_tasks = {task["id"]: task for task in snapshot["tasks"]}
+        for raw_id, proposed_due in (task_dates or {}).items():
+            task_id = int(raw_id)
+            task = current_tasks.get(task_id)
+            if task and (task["status"] == "done" or task.get("skipped")):
+                if calendar_day(proposed_due, "Task deadline").isoformat() != task["due_date"]:
+                    raise ValueError("Completed and unnecessary task dates must remain unchanged.")
         return self.update_project(
             project_id,
             deadline=deadline,

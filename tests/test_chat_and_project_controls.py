@@ -130,22 +130,30 @@ def test_date_edits_preserve_ids_progress_rewards_focus_and_fresh_chat(saved_wor
     ws.update_task(pid, task["id"], "done")
     rewards = ws.companion(pid)
     old = ws.snapshot(pid)
-    earlier = date.today() + timedelta(days=10)
+    later = date.today() + timedelta(days=30)
     ws.update_project_dates(
         pid,
-        earlier,
-        milestone_dates={phase["id"]: {"due_date": earlier}},
-        task_dates={task["id"]: earlier},
+        later,
+        milestone_dates={phase["id"]: {"due_date": later}},
     )
     after = Workspace(ws.path).snapshot(pid)
-    assert after["project"]["deadline"] == earlier.isoformat()
+    assert after["project"]["deadline"] == later.isoformat()
     assert after["tasks"][0]["id"] == task["id"]
     assert after["tasks"][0]["completed_at"] == old["tasks"][0]["completed_at"]
+    assert after["tasks"][0]["due_date"] == old["tasks"][0]["due_date"]
     assert after["tasks"][0]["status"] == "done"
     assert after["focus_sessions"] == old["focus_sessions"]
     assert ws.companion(pid) == rewards
-    assert ws.schedule_reader(str(pid))["deadline"] == earlier.isoformat()
+    assert ws.schedule_reader(str(pid))["deadline"] == later.isoformat()
     assert after["milestones"][0]["rationale"] == phase["rationale"]
+    with pytest.raises(ValueError, match="Completed and unnecessary task dates"):
+        ws.update_project_dates(
+            pid,
+            later + timedelta(days=1),
+            milestone_dates={phase["id"]: {"due_date": later + timedelta(days=1)}},
+            task_dates={task["id"]: later + timedelta(days=1)},
+        )
+    assert ws.snapshot(pid)["tasks"][0]["due_date"] == old["tasks"][0]["due_date"]
 
 
 def test_invalid_timeline_or_foreign_id_rolls_back_every_date(saved_workspace):
@@ -199,13 +207,17 @@ def test_delete_cascades_metadata_receipts_and_timer_without_affecting_other_pro
         ws.delete_project(pid)
 
 
-def test_streamlit_edit_deadline_and_delete_project(saved_workspace):
+def test_streamlit_manual_deadline_adjustment_and_delete_project(saved_workspace):
     ws, pid = saved_workspace
     app = run_app()
     navigate(app, "Project Settings")
     later = date.today() + timedelta(days=25)
-    app.date_input(key=f"edit_deadline_{pid}").set_value(later)
-    button(app, "Save project changes").click().run()
+    app.date_input(key=f"replan_deadline_{pid}").set_value(later).run()
+    phase = ws.snapshot(pid)["milestones"][0]
+    task = ws.snapshot(pid)["tasks"][0]
+    app.date_input(key=f"manual_phase_end_{pid}_{phase['id']}").set_value(later)
+    app.date_input(key=f"manual_task_due_{pid}_{task['id']}").set_value(later)
+    button(app, "Save manual deadline and dates").click().run()
     assert not app.exception
     assert ws.snapshot(pid)["project"]["deadline"] == later.isoformat()
     assert button(app, "Delete project").disabled
@@ -214,6 +226,73 @@ def test_streamlit_edit_deadline_and_delete_project(saved_workspace):
     assert not app.exception
     assert ws.list_projects() == []
     assert not run_app().exception
+
+
+def test_manual_deadline_editor_offers_both_safe_adjustment_modes(saved_workspace):
+    ws, pid = saved_workspace
+    app = run_app()
+    navigate(app, "Project Settings")
+    mode = app.radio(key=f"deadline_method_{pid}")
+    assert mode.options == ["Manual Adjustment", "AI-Assisted Replanning"]
+    assert app.date_input(key=f"replan_deadline_{pid}").value == date.fromisoformat(
+        ws.snapshot(pid)["project"]["deadline"]
+    )
+    mode.set_value("AI-Assisted Replanning").run()
+    assert button(app, "Generate AI schedule proposal").disabled
+    assert not app.exception
+
+
+def _seed_replan_preview(app, ws, pid, deadline):
+    snapshot = ws.snapshot(pid)
+    proposal = {
+        "deadline": deadline.isoformat(),
+        "task_dates": {str(task["id"]): deadline.isoformat() for task in snapshot["tasks"]},
+        "milestone_dates": {
+            str(phase["id"]): {
+                "start_date": phase.get("start_date") or snapshot["project"]["start_date"],
+                "due_date": deadline.isoformat(),
+            }
+            for phase in snapshot["milestones"]
+        },
+        "explanation": "The preview keeps saved work and shows proposed dates.",
+    }
+    app.session_state[f"replan_{pid}"] = {
+        "proposal": proposal,
+        "signature": ws.replan_signature(pid),
+    }
+    app.run()
+
+
+def test_ai_replan_preview_requires_explicit_approval(saved_workspace):
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+    later = date.today() + timedelta(days=30)
+    app = run_app()
+    navigate(app, "Project Settings")
+    app.radio(key=f"deadline_method_{pid}").set_value("AI-Assisted Replanning").run()
+    app.date_input(key=f"replan_deadline_{pid}").set_value(later).run()
+    _seed_replan_preview(app, ws, pid, later)
+    apply_button = button(app, "Approve and save revised schedule")
+    assert apply_button.disabled
+    assert ws.snapshot(pid) == before
+    app.checkbox(key=f"approve_replan_{pid}").check().run()
+    button(app, "Approve and save revised schedule").click().run()
+    assert not app.exception
+    assert ws.snapshot(pid)["project"]["deadline"] == later.isoformat()
+
+
+def test_rejecting_ai_replan_preview_leaves_saved_project_unchanged(saved_workspace):
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+    later = date.today() + timedelta(days=30)
+    app = run_app()
+    navigate(app, "Project Settings")
+    app.radio(key=f"deadline_method_{pid}").set_value("AI-Assisted Replanning").run()
+    app.date_input(key=f"replan_deadline_{pid}").set_value(later).run()
+    _seed_replan_preview(app, ws, pid, later)
+    app.button(key=f"reject_replan_{pid}").click().run()
+    assert not app.exception
+    assert ws.snapshot(pid) == before
 
 
 def test_delete_rolls_back_rows_and_metadata_when_timer_cleanup_fails(saved_workspace, monkeypatch):
@@ -289,14 +368,12 @@ def test_existing_project_editor_changes_content_dates_and_survives_restart(save
     app.text_input(key=f"edit_phase_title_{pid}_{phase['id']}").set_value("Prepare campaign")
     app.text_input(key=f"edit_phase_reason_{pid}_{phase['id']}").set_value("Write and check copy")
     app.text_input(key=f"edit_task_title_{pid}_{task['id']}").set_value("Write campaign copy")
-    later = date.today() + timedelta(days=25)
-    app.date_input(key=f"edit_deadline_{pid}").set_value(later)
     button(app, "Save project changes").click().run()
     assert not app.exception
     saved = Workspace(ws.path).snapshot(pid)
     assert saved["project"]["display_name"] == "Revised campaign"
     assert saved["project"]["goal"] == "Launch the revised campaign with no meetings"
-    assert saved["project"]["deadline"] == later.isoformat()
+    assert saved["project"]["deadline"] == before["project"]["deadline"]
     assert saved["milestones"][0]["title"] == "Prepare campaign"
     assert saved["tasks"][0]["title"] == "Write campaign copy"
     assert saved["tasks"][0]["id"] == task["id"]
@@ -457,6 +534,7 @@ def test_agent_002_saved_changes_override_old_answer_in_same_and_fresh_conversat
 ):
     ws, pid = saved_workspace
     task = ws.snapshot(pid)["tasks"][0]
+    milestone = ws.snapshot(pid)["milestones"][0]
     question = "Is Draft complete?"
     old_context = check_schedule(str(pid), ws.schedule_reader)
     ws.append_chat(pid, "user", question)
@@ -467,6 +545,10 @@ def test_agent_002_saved_changes_override_old_answer_in_same_and_fresh_conversat
         activity={"events": [{"event": "context_read", "result": old_context}]},
     )
     ws.update_task(pid, task["id"], "done")
+    ws.update_project(
+        pid,
+        milestone_changes={milestone["id"]: {"title": "Final Review"}},
+    )
 
     requests = []
 
@@ -498,7 +580,174 @@ def test_agent_002_saved_changes_override_old_answer_in_same_and_fresh_conversat
         system = request["messages"][0]["content"]
         assert '"status":"done"' in system
         assert "Draft is unfinished" not in system
+        assert "Final Review" in system
+        assert '"derived_task_state":"complete"' in system
         assert request["messages"][-1]["content"] == question
+
+
+def test_agent_005_focus_records_have_task_and_project_counts_and_real_durations(saved_workspace):
+    ws, pid = saved_workspace
+    initial = ws.snapshot(pid)
+    draft = initial["tasks"][0]
+    review_id = ws.edit_record(
+        pid,
+        "task",
+        title="Review results",
+        due_date=initial["project"]["deadline"],
+        milestone_id=initial["milestones"][0]["id"],
+    )
+    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    first = ws.start_focus(pid, draft["id"], now=start)
+    ws.finish_focus(first["token"], now=start + timedelta(seconds=45))
+    second_start = start + timedelta(minutes=1)
+    second = ws.start_focus(pid, review_id, now=second_start)
+    ws.finish_focus(second["token"], now=second_start + timedelta(seconds=90))
+    requests = []
+
+    class FocusFactsClient:
+        last_metrics = {"done_reason": "stop"}
+
+        def chat(self, **kwargs):
+            requests.append(kwargs)
+            return {"content": json.dumps({"answer": "2 sessions, 135 seconds recorded."})}
+
+    metadata = {
+        "application_timezone": "America/Los_Angeles",
+        "configured_focus_target_minutes": 25,
+    }
+    task_reply = ask_project_agent(
+        str(pid),
+        "How much recorded focus time did I spend on Draft?",
+        schedule_reader=ws.schedule_reader,
+        client=FocusFactsClient(),
+        context_metadata=metadata,
+    )
+    project_reply = ask_project_agent(
+        str(pid),
+        "How many focus sessions and how much recorded time are saved for the whole project?",
+        schedule_reader=ws.schedule_reader,
+        client=FocusFactsClient(),
+        context_metadata=metadata,
+    )
+
+    assert task_reply["answer"] == project_reply["answer"] == "2 sessions, 135 seconds recorded."
+    assert len(requests) == 2
+    for request in requests:
+        system = request["messages"][0]["content"]
+        assert '"focus_session_count":2' in system
+        assert '"recorded_focus_seconds":135' in system
+        assert '"configured_focus_target_minutes":25' in system
+        assert '"task_title":"Draft","session_count":1,"recorded_focus_seconds":45' in system
+        assert (
+            '"task_title":"Review results","session_count":1,"recorded_focus_seconds":90' in system
+        )
+        assert '"duration_seconds":45' in system and '"duration_seconds":90' in system
+    assert (
+        "configured_focus_target_minutes is only a timer target"
+        in requests[0]["messages"][0]["content"]
+    )
+
+
+def test_agent_006_empty_focus_records_mean_actual_time_is_unknown(saved_workspace):
+    ws, pid = saved_workspace
+    requests = []
+
+    class NoFocusClient:
+        last_metrics = {"done_reason": "stop"}
+
+        def chat(self, **kwargs):
+            requests.append(kwargs)
+            return {
+                "content": json.dumps(
+                    {"answer": "There are no recorded sessions; actual time spent is unknown."}
+                )
+            }
+
+    result = ask_project_agent(
+        str(pid),
+        "How much time have I spent on Draft?",
+        schedule_reader=ws.schedule_reader,
+        client=NoFocusClient(),
+        context_metadata={"configured_focus_target_minutes": 25},
+    )
+    system = requests[0]["messages"][0]["content"]
+    assert result["answer"] == "There are no recorded sessions; actual time spent is unknown."
+    assert '"focus_data_available":true' in system
+    assert '"focus_session_count":0' in system
+    assert '"recorded_focus_seconds":0' in system
+    assert "A focus target is not elapsed" not in system
+
+
+def test_missing_focus_field_is_unknown_not_proof_of_no_sessions():
+    requests = []
+
+    class MissingFocusClient(StreamingClient):
+        def chat(self, **kwargs):
+            requests.append(kwargs)
+            return {"content": json.dumps({"answer": "Saved focus records are unavailable."})}
+
+    ask_project_agent("at-risk", "How much focus time did I record?", client=MissingFocusClient())
+    system = requests[0]["messages"][0]["content"]
+    marker = "Project and conversation context (JSON data):\n"
+    scope = json.loads(system.split(marker, 1)[1])
+    context = scope["verified_context"]["schedule"]
+    assert context["focus_data_available"] is False
+    assert "focus_sessions" not in context
+    assert "focus_session_count" not in context
+
+
+def test_agent_009_relative_dates_use_application_as_of_and_timezone():
+    requests = []
+
+    class RelativeDateClient(StreamingClient):
+        def chat(self, **kwargs):
+            requests.append(kwargs)
+            return {
+                "content": json.dumps(
+                    {"answer": "Interview classmate A is due tomorrow, October 16."}
+                )
+            }
+
+    ask_project_agent(
+        "at-risk",
+        "Is Interview classmate A due tomorrow?",
+        client=RelativeDateClient(),
+        context_metadata={"application_timezone": "America/Los_Angeles"},
+    )
+    system = requests[0]["messages"][0]["content"]
+    assert '"as_of":"2026-10-15"' in system
+    assert '"application_timezone":"America/Los_Angeles"' in system
+    assert (
+        '"saved_due_date":"2026-10-16","days_from_as_of":1,"relative_description":"tomorrow"'
+        in system
+    )
+
+
+def test_read_only_chat_retries_false_change_claim_and_preserves_saved_state(saved_workspace):
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+
+    class CorrectsFalseClaim(StreamingClient):
+        def chat(self, **kwargs):
+            self.requests.append(kwargs)
+            answer = (
+                "I moved the deadline to Friday."
+                if len(self.requests) == 1
+                else "I haven't changed any saved task or deadline. I can compare Friday with the current saved dates."
+            )
+            return {"content": json.dumps({"answer": answer})}
+
+    client = CorrectsFalseClaim()
+    result = ask_project_agent(
+        str(pid),
+        "Am I available Friday, and can you move any conflicts?",
+        schedule_reader=ws.schedule_reader,
+        client=client,
+    )
+
+    assert result["model_requests"] == 2
+    assert "haven't changed" in result["answer"]
+    assert ws.snapshot(pid) == before
 
 
 def test_agent_003_008_near_duplicate_to_a_different_question_is_retried_without_history():

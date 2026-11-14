@@ -473,6 +473,162 @@ def test_model_replan_is_preview_only_then_explicit_apply(workspace):
     ]
 
 
+def test_accepted_ai_replan_preserves_completed_work_focus_and_rewards(workspace):
+    pid = create_project(workspace)
+    snapshot = workspace.snapshot(pid)
+    completed, pending = snapshot["tasks"]
+    started = datetime.now(timezone.utc)
+    active = workspace.start_focus(pid, completed["id"], now=started)
+    workspace.finish_focus(active["token"], now=started + timedelta(minutes=7))
+    workspace.update_task(pid, completed["id"], "done")
+    snapshot = workspace.snapshot(pid)
+    completed, pending = snapshot["tasks"]
+    before = workspace.snapshot(pid)
+    rewards = workspace.companion(pid)
+    new_deadline = date.today() + timedelta(days=20)
+    wire = {
+        "task_dates": {str(pending["id"]): new_deadline.isoformat()},
+        "milestone_dates": {
+            str(snapshot["milestones"][0]["id"]): {
+                "start_date": date.today().isoformat(),
+                "due_date": new_deadline.isoformat(),
+            }
+        },
+        "explanation": "The unfinished publication task is proposed for the extended date.",
+    }
+
+    class Client:
+        def chat(self, **kwargs):
+            return {"content": json.dumps(wire)}
+
+    proposal = planner.propose_replan(snapshot, new_deadline, client=Client())
+    assert workspace.snapshot(pid) == before
+    signature = workspace.replan_signature(pid)
+    workspace.apply_replan(pid, proposal, signature)
+    after = workspace.snapshot(pid)
+    assert after["project"]["deadline"] == new_deadline.isoformat()
+    assert after["tasks"][0]["status"] == "done"
+    assert after["tasks"][0]["due_date"] == before["tasks"][0]["due_date"]
+    assert after["tasks"][0]["completed_at"] == before["tasks"][0]["completed_at"]
+    assert after["focus_sessions"] == before["focus_sessions"]
+    assert workspace.companion(pid) == rewards
+
+
+def test_rejected_ai_replan_and_false_saved_claim_leave_database_unchanged(workspace):
+    pid = create_project(workspace)
+    snapshot = workspace.snapshot(pid)
+    task_dates = {str(task["id"]): task["due_date"] for task in snapshot["tasks"]}
+    due = snapshot["project"]["deadline"]
+    wire = {
+        "task_dates": task_dates,
+        "milestone_dates": {
+            str(snapshot["milestones"][0]["id"]): {
+                "start_date": date.today().isoformat(),
+                "due_date": due,
+            }
+        },
+        "explanation": "I moved and saved all task dates.",
+    }
+
+    class Client:
+        def chat(self, **kwargs):
+            return {"content": json.dumps(wire)}
+
+    proposal = planner.propose_replan(snapshot, due, client=Client())
+    assert "proposed dates only" in proposal["explanation"].lower()
+    assert workspace.snapshot(pid) == snapshot
+
+
+def test_replan_rejects_a_shortened_deadline_that_cannot_include_completed_work(workspace):
+    pid = create_project(workspace)
+    snapshot = workspace.snapshot(pid)
+    completed, pending = snapshot["tasks"]
+    workspace.update_task(pid, completed["id"], "done")
+    snapshot = workspace.snapshot(pid)
+    shortened = date.today() + timedelta(days=5)
+    wire = {
+        "task_dates": {str(pending["id"]): shortened.isoformat()},
+        "milestone_dates": {
+            str(snapshot["milestones"][0]["id"]): {
+                "start_date": date.today().isoformat(),
+                "due_date": shortened.isoformat(),
+            }
+        },
+        "explanation": "The proposed dates fit the shortened window.",
+    }
+
+    class Client:
+        def chat(self, **kwargs):
+            return {"content": json.dumps(wire)}
+
+    with pytest.raises(planner.PlanValidationError):
+        planner.propose_replan(snapshot, shortened, client=Client())
+    assert workspace.snapshot(pid)["project"]["deadline"] == snapshot["project"]["deadline"]
+
+
+def test_ai_replan_revalidates_dependencies_across_milestones(workspace):
+    start = date.today()
+    deadline = start + timedelta(days=8)
+    pid = workspace.save_plan(
+        "Prepare and launch",
+        deadline,
+        {
+            "milestones": [
+                {
+                    "title": "Preparation",
+                    "start_date": start,
+                    "due_date": start + timedelta(days=2),
+                    "rationale": "Complete the prerequisite first.",
+                    "tasks": [{"title": "Prepare launch", "due_date": start + timedelta(days=2)}],
+                },
+                {
+                    "title": "Launch",
+                    "start_date": start + timedelta(days=3),
+                    "due_date": start + timedelta(days=6),
+                    "rationale": "Launch after preparation.",
+                    "tasks": [
+                        {
+                            "title": "Publish launch",
+                            "due_date": start + timedelta(days=6),
+                            "depends_on": ["Prepare launch"],
+                        }
+                    ],
+                },
+            ]
+        },
+        title="Launch project",
+        draft_token="cross-milestone-replan",
+        start_date=start,
+    )
+    snapshot = workspace.snapshot(pid)
+    first, second = snapshot["milestones"]
+    first_task, second_task = snapshot["tasks"]
+    assert second_task["depends_on"] == [first_task["id"]]
+    before = deepcopy(snapshot)
+    proposed_day = start + timedelta(days=4)
+    proposal = {
+        "deadline": deadline.isoformat(),
+        "task_dates": {
+            str(first_task["id"]): proposed_day.isoformat(),
+            str(second_task["id"]): proposed_day.isoformat(),
+        },
+        "milestone_dates": {
+            str(first["id"]): {
+                "start_date": start.isoformat(),
+                "due_date": proposed_day.isoformat(),
+            },
+            str(second["id"]): {
+                "start_date": (start + timedelta(days=3)).isoformat(),
+                "due_date": (start + timedelta(days=6)).isoformat(),
+            },
+        },
+        "explanation": "Proposed schedule for review.",
+    }
+    with pytest.raises(ValueError, match="starts before prerequisite"):
+        workspace.apply_replan(pid, proposal, workspace.replan_signature(pid))
+    assert workspace.snapshot(pid) == before
+
+
 def _scheduled_plan(start, *, first_due, second_due, first_duration=1, second_duration=1):
     end = start + timedelta(days=10)
     return {
