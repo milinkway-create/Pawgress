@@ -41,7 +41,7 @@ PROGRESS_LABELS = {
     "on_track": "On track",
     "at_risk": "At risk",
     "behind": "Behind",
-    "insufficient_data": "No tasks yet",
+    "insufficient_data": "No required tasks",
 }
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
@@ -806,10 +806,10 @@ def saved_timeline(snapshot: dict, assessment: dict) -> None:
         st.subheader("Saved timeline")
         st.caption(assessment["reason"])
         for milestone in snapshot["milestones"]:
-            tasks = [t for t in snapshot["tasks"] if t["milestone_id"] == milestone["id"]]
+            tasks = [t for t in snapshot["tasks"] if t["milestone_id"] == milestone["id"] and not t.get("skipped")]
             completed = sum(t["status"] == "done" for t in tasks)
             st.markdown(f"**{escape(milestone['title'])}**")
-            st.caption(f"{milestone_timing(milestone)} · {completed}/{len(tasks)} tasks complete")
+            st.caption(f"{milestone_timing(milestone)} · {completed}/{len(tasks)} required tasks complete")
             if milestone.get("rationale"):
                 st.caption(milestone["rationale"])
             st.progress(completed / len(tasks) if tasks else 0)
@@ -821,7 +821,7 @@ def saved_timeline(snapshot: dict, assessment: dict) -> None:
 
 def focus_history(snapshot: dict) -> None:
     with st.expander(f"Saved focus sessions · {len(snapshot['focus_sessions'])}"):
-        tasks = {t["id"]: t["title"] for t in snapshot["tasks"]}
+        tasks = {t["id"]: t["title"] for t in snapshot["tasks"] + snapshot.get("deleted_tasks", [])}
         if not snapshot["focus_sessions"]:
             st.caption("Your next focused moment can start with one small task.")
         else:
@@ -1144,17 +1144,22 @@ def overview_page(snapshot, assessment):
     st.write(project["goal"])
     a, b, c = st.columns(3)
     a.metric("Project completion", f"{assessment['percent_complete']}%")
-    b.metric("Tasks complete", f"{assessment['completed_tasks']}/{assessment['total_tasks']}")
-    b.caption("Each task counts equally.")
+    b.metric("Required tasks complete", f"{assessment['completed_tasks']}/{assessment['total_tasks']}")
+    b.caption(
+        f"Each required task counts equally. {assessment['skipped_tasks']} unnecessary task(s) excluded; deleted tasks no longer count."
+    )
     summary = workspace().completion_summary(project["id"])
-    c.metric("Milestones complete", f"{summary['milestones']}/{len(snapshot['milestones'])}")
+    c.metric("Milestones complete", f"{summary['milestones']}/{summary['required_milestones']}")
     c.caption(
-        f"{summary['milestones'] / len(snapshot['milestones']):.0%} of milestones"
-        if snapshot["milestones"]
-        else "No milestones yet"
+        f"{summary['milestones'] / summary['required_milestones']:.0%} of required milestones"
+        if summary["required_milestones"]
+        else "No required milestones"
     )
     st.progress(assessment["percent_complete"] / 100)
     st.write(f"**{PROGRESS_LABELS[assessment['status']]}** — {assessment['reason']}")
+    st.caption(
+        "On track: no overdue, blocked, or soon-due required tasks. At risk: a required task is blocked or due within 3 days, or the project deadline is within 3 days. Behind: a required task or project deadline has passed."
+    )
     phases = sorted(
         snapshot["milestones"], key=lambda m: (m.get("start_date") or m["due_date"], m["id"])
     )
@@ -1162,23 +1167,28 @@ def overview_page(snapshot, assessment):
         (
             m
             for m in phases
-            if not (owned := [t for t in snapshot["tasks"] if t["milestone_id"] == m["id"]])
-            or any(t["status"] != "done" for t in owned)
+            if (required := [t for t in snapshot["tasks"] if t["milestone_id"] == m["id"] and not t.get("skipped")])
+            and any(t["status"] != "done" for t in required)
         ),
         None,
     )
     st.subheader("Current milestone")
     if current:
         owned = [t for t in snapshot["tasks"] if t["milestone_id"] == current["id"]]
-        ratio = sum(t["status"] == "done" for t in owned) / len(owned) if owned else 0
+        required = [t for t in owned if not t.get("skipped")]
+        ratio = sum(t["status"] == "done" for t in required) / len(required) if required else 0
         st.write(f"{current['title']} · {ratio:.0%} complete")
         st.progress(ratio)
         st.caption("Earliest unfinished milestone in the saved schedule.")
     else:
-        st.write("All milestones complete.")
+        st.write(
+            "All required milestones complete."
+            if summary["required_milestones"]
+            else "No required milestone work remains."
+        )
     st.subheader("Upcoming and overdue tasks")
     pending = sorted(
-        [t for t in snapshot["tasks"] if t["status"] != "done"], key=lambda t: t["due_date"]
+        [t for t in snapshot["tasks"] if t["status"] != "done" and not t.get("skipped")], key=lambda t: t["due_date"]
     )
     for task in pending[:5]:
         flag = "Overdue" if task["due_date"] < local_today().isoformat() else "Upcoming"
@@ -1235,11 +1245,15 @@ def execution_tasks(project_id):
     due_filter = a.selectbox("Filter by deadline", ["Any date", "Today", "Next 7 days", "Overdue"])
     order = b.selectbox("Sort tasks", ["Deadline", "Priority", "Completion status"])
     today = local_today()
+    show_unnecessary = st.checkbox(
+        "Show unnecessary tasks", key=f"show_skipped_{project_id}"
+    )
 
     def visible(t):
         days = (date.fromisoformat(t["due_date"]) - today).days
         return (
             (status == "all" or t["status"] == status)
+            and (show_unnecessary or not t.get("skipped"))
             and (milestone is None or t["milestone_id"] == milestone)
             and (
                 due_filter == "Any date"
@@ -1251,11 +1265,12 @@ def execution_tasks(project_id):
 
     filtered = [t for t in tasks if visible(t)]
     priority_rank = {"high": 0, "normal": 1, "low": 2}
+    status_rank = {"blocked": 0, "in_progress": 1, "not_started": 2, "done": 3}
     filtered.sort(
         key=lambda t: (
             priority_rank[snapshot["priorities"].get(str(t["id"]), "normal")]
             if order == "Priority"
-            else t["status"] == "done"
+            else status_rank[t["status"]]
             if order == "Completion status"
             else t["due_date"],
             t["due_date"],
@@ -1269,6 +1284,16 @@ def execution_tasks(project_id):
             st.write(f"**{task['title']}**")
             st.caption(
                 f"{names[task['milestone_id']]} · {task['due_date']} · Priority: {snapshot['priorities'].get(str(task['id']), 'normal')}"
+                + (" · Unnecessary (excluded from progress)" if task.get("skipped") else "")
+                + (
+                    " · Prerequisites: "
+                    + ", ".join(
+                        next((other["title"] for other in tasks if other["id"] == dep), f"task {dep}")
+                        for dep in task.get("depends_on", [])
+                    )
+                    if task.get("depends_on")
+                    else ""
+                )
             )
             st.selectbox(
                 "Status",
@@ -1283,6 +1308,13 @@ def execution_tasks(project_id):
                 on_click=save_task_status,
                 args=(project_id, task["id"]),
             )
+        if st.checkbox(
+            "Mark unnecessary",
+            value=bool(task.get("skipped")),
+            key=f"task_skipped_{project_id}_{task['id']}",
+        ) != bool(task.get("skipped")):
+            ws.set_task_skipped(project_id, task["id"], not bool(task.get("skipped")))
+            st.rerun()
     lookup = {t["id"]: t for t in filtered}
     ids = st.multiselect(
         "Select tasks for bulk update",
@@ -1292,7 +1324,7 @@ def execution_tasks(project_id):
     )
     new_status = st.selectbox(
         "Bulk status",
-        ["done", "in_progress", "not_started"],
+        list(STATUS_LABELS),
         format_func=STATUS_LABELS.get,
         key=f"bulk_status_{project_id}",
     )
@@ -1302,22 +1334,50 @@ def execution_tasks(project_id):
         key=f"bulk_confirm_{project_id}_{','.join(map(str, sorted(ids)))}_{new_status}",
     )
     if st.button("Apply bulk update", disabled=not ids or not confirm):
-        ws.update_tasks(project_id, ids, new_status)
-        st.rerun()
+        try:
+            ws.update_tasks(project_id, ids, new_status)
+            st.rerun()
+        except (ValueError, KeyError, sqlite3.Error) as error:
+            st.error(str(error))
+    delete_confirm = st.checkbox(
+        f"Confirm removing these {len(ids)} tasks from the active project. Saved task and focus history will be retained.",
+        key=f"bulk_delete_confirm_{project_id}_{','.join(map(str, sorted(ids)))}",
+    )
+    if st.button("Delete selected tasks", disabled=not ids or not delete_confirm):
+        try:
+            ws.delete_tasks(project_id, ids)
+            st.rerun()
+        except (ValueError, KeyError, sqlite3.Error) as error:
+            st.error(str(error))
+    skip_confirm = st.checkbox(
+        f"Confirm marking these {len(ids)} selected tasks unnecessary.",
+        key=f"bulk_skip_confirm_{project_id}_{','.join(map(str, sorted(ids)))}",
+    )
+    if st.button("Mark selected unnecessary", disabled=not ids or not skip_confirm):
+        try:
+            ws.set_tasks_skipped(project_id, ids, True)
+            st.rerun()
+        except (ValueError, KeyError, sqlite3.Error) as error:
+            st.error(str(error))
     st.caption(
-        "Milestone completion is calculated from its tasks. Completing a milestone below completes all its tasks."
+        "Skipped tasks remain saved but leave the progress denominator. Deleted tasks and their linked focus records are removed. Completed tasks count toward progress; blocked tasks remain unfinished and can block dependent tasks."
     )
     mid = (
         st.selectbox("Milestone to complete", list(names), format_func=names.get) if names else None
     )
-    count = sum(t["milestone_id"] == mid for t in tasks) if mid is not None else 0
+    count = sum(
+        t["milestone_id"] == mid and not t.get("skipped") for t in tasks
+    ) if mid is not None else 0
     confirmed = st.checkbox(
-        f"Confirm completing all {count} tasks in this milestone.",
+        f"Confirm that all {count} required tasks in this milestone are complete.",
         key=f"milestone_confirm_{project_id}_{mid}",
     )
-    if st.button("Complete milestone", disabled=not count or not confirmed):
-        ws.complete_milestone(project_id, mid)
-        st.rerun()
+    if st.button("Confirm milestone completion", disabled=not count or not confirmed):
+        try:
+            ws.complete_milestone(project_id, mid)
+            st.success("Milestone completion verified from saved task states.")
+        except ValueError as error:
+            st.error(str(error))
     assessment = ws.assessment(project_id, as_of=local_today())
     st.write(
         f"**Updated progress: {assessment['percent_complete']}% · {PROGRESS_LABELS[assessment['status']]}**"

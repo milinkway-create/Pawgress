@@ -79,6 +79,16 @@ def test_saved_project_has_readonly_overview_and_all_four_sections(workspace):
     assert len(app.chat_input) == 1
 
 
+def test_timeline_exposes_filters_and_confirmed_bulk_delete(workspace):
+    pid = create_project(workspace)
+    app = run_app()
+    navigate(app, "Timeline & Focus")
+    assert app.multiselect(key=f"bulk_ids_{pid}")
+    assert app.selectbox(key=f"bulk_status_{pid}")
+    assert button(app, "Delete selected tasks").disabled
+    assert any("Confirm removing" in box.label for box in app.checkbox)
+
+
 def test_focus_pause_resume_saves_active_seconds_and_task_update_is_separate(workspace):
     pid = create_project(workspace)
     tid = workspace.snapshot(pid)["tasks"][0]["id"]
@@ -111,6 +121,108 @@ def test_bulk_is_atomic_and_never_updates_another_project(workspace):
     workspace.update_tasks(first, ids, "not_started")
     workspace.update_tasks(first, ids, "done")
     assert workspace.companion(first)["treats"] == 2
+
+
+def test_dependencies_prevent_out_of_order_completion_and_bulk_orders_prerequisites(workspace):
+    pid = create_project(workspace)
+    first, second = workspace.snapshot(pid)["tasks"]
+    with PawgressDB(workspace.path) as db:
+        with db.transaction():
+            db.connection.execute(
+                "UPDATE tasks SET dependencies = ? WHERE id = ?",
+                (json.dumps([first["id"]]), second["id"]),
+            )
+    with pytest.raises(ValueError, match="prerequisite"):
+        workspace.update_task(pid, second["id"], "done")
+    assert workspace.snapshot(pid)["tasks"][1]["status"] != "done"
+    workspace.update_tasks(pid, [second["id"], first["id"]], "done")
+    assert workspace.completion_summary(pid)["complete"]
+
+
+def test_skipped_tasks_leave_progress_denominator_and_can_be_restored(workspace):
+    pid = create_project(workspace)
+    first, second = workspace.snapshot(pid)["tasks"]
+    workspace.update_task(pid, first["id"], "done")
+    workspace.set_task_skipped(pid, second["id"], True)
+    progress = workspace.assessment(pid)
+    assert progress["percent_complete"] == 100
+    assert progress["total_tasks"] == 1
+    assert progress["skipped_tasks"] == 1
+    assert workspace.completion_summary(pid)["complete"]
+    workspace.set_task_skipped(pid, second["id"], False)
+    assert workspace.assessment(pid)["percent_complete"] == 50
+
+
+def test_bulk_delete_updates_progress_and_is_project_scoped(workspace):
+    first_project = create_project(workspace)
+    second_project = create_project(workspace, "cat", "Coco")
+    task_ids = [task["id"] for task in workspace.snapshot(first_project)["tasks"]]
+    foreign_id = workspace.snapshot(second_project)["tasks"][0]["id"]
+    with pytest.raises(KeyError):
+        workspace.delete_tasks(first_project, [task_ids[0], foreign_id])
+    assert workspace.assessment(first_project)["total_tasks"] == 2
+    workspace.delete_tasks(first_project, task_ids[:1])
+    assert workspace.assessment(first_project)["total_tasks"] == 1
+    assert workspace.assessment(second_project)["total_tasks"] == 2
+
+
+def test_bulk_delete_keeps_saved_focus_history(workspace):
+    pid = create_project(workspace)
+    task = workspace.snapshot(pid)["tasks"][0]
+    started = datetime.now(timezone.utc)
+    active = workspace.start_focus(pid, task["id"], now=started)
+    workspace.finish_focus(active["token"], now=started + timedelta(minutes=9))
+    before = workspace.completion_summary(pid)["focus_seconds"]
+    workspace.delete_tasks(pid, [task["id"]])
+    saved = workspace.snapshot(pid)
+    assert len(saved["tasks"]) == 1
+    assert saved["deleted_tasks"][0]["id"] == task["id"]
+    assert len(saved["focus_sessions"]) == 1
+    assert workspace.completion_summary(pid)["focus_seconds"] == before
+
+
+def test_progress_labels_cover_on_track_behind_and_all_skipped(workspace):
+    pid = create_project(workspace)
+    tasks = workspace.snapshot(pid)["tasks"]
+    for task in tasks:
+        workspace.update_task(pid, task["id"], "done")
+    assert workspace.assessment(pid)["status"] == "on_track"
+    workspace.update_task(pid, tasks[0]["id"], "not_started")
+    past = (date.today() - timedelta(days=2)).isoformat()
+    with PawgressDB(workspace.path) as db:
+        with db.transaction():
+            db.connection.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (past, tasks[0]["id"]))
+    assert workspace.assessment(pid, as_of=date.today())["status"] == "behind"
+    for task in tasks:
+        workspace.update_task(pid, task["id"], "not_started")
+    workspace.set_tasks_skipped(pid, [task["id"] for task in workspace.snapshot(pid)["tasks"]])
+    assessment = workspace.assessment(pid)
+    assert assessment["status"] == "insufficient_data"
+    assert assessment["percent_complete"] == 0
+
+
+def test_task_milestone_and_project_progress_recalculate_from_saved_states(workspace):
+    pid = create_project(workspace)
+    first, second = workspace.snapshot(pid)["tasks"]
+    milestone_id = first["milestone_id"]
+    workspace.update_task(pid, first["id"], "blocked")
+    assert workspace.assessment(pid)["status"] == "at_risk"
+    with pytest.raises(ValueError, match="each required task"):
+        workspace.complete_milestone(pid, milestone_id)
+    workspace.update_task(pid, first["id"], "done")
+    assert workspace.completion_summary(pid)["milestones"] == 0
+    workspace.update_task(pid, second["id"], "done")
+    assert workspace.completion_summary(pid)["milestones"] == 1
+    assert workspace.completion_summary(pid)["complete"]
+
+
+def test_switching_projects_keeps_progress_independent(workspace):
+    first = create_project(workspace)
+    second = create_project(workspace, "cat", "Coco")
+    task = workspace.snapshot(first)["tasks"][0]
+    workspace.update_task(first, task["id"], "done")
+    assert workspace.assessment(first)["completed_tasks"] == 1
+    assert workspace.assessment(second)["completed_tasks"] == 0
 
 
 def test_crud_move_delete_focus_and_empty_milestone(workspace):
@@ -160,6 +272,7 @@ def test_pet_is_per_project_safe_names_and_purchases_persist(workspace):
     second = create_project(workspace, "dog", "Maple")
     workspace.set_pet(first, name="Olive", room="Outside")
     assert workspace.snapshot(second)["pet"]["name"] == "Maple"
+    workspace.update_tasks(first, [t["id"] for t in workspace.snapshot(first)["tasks"]], "done")
     workspace.complete_milestone(first, workspace.snapshot(first)["milestones"][0]["id"])
     assert workspace.companion(first)["bed"]
     workspace.buy_pet_item(first, "decoration")
@@ -174,6 +287,7 @@ def test_completion_archive_is_readonly_and_project_isolation(workspace):
     snap = workspace.snapshot(pid)
     with pytest.raises(ValueError):
         workspace.archive_project(pid)
+    workspace.update_tasks(pid, [t["id"] for t in snap["tasks"]], "done")
     workspace.complete_milestone(pid, snap["milestones"][0]["id"])
     assert workspace.completion_summary(pid)["complete"]
     workspace.archive_project(pid)
@@ -714,7 +828,14 @@ def test_planning_metadata_migration_preserves_existing_saved_tasks(tmp_path):
     import sqlite3
 
     connection = sqlite3.connect(path)
-    for column in ("daily_work", "estimated_cost", "dependencies", "duration_days"):
+    for column in (
+        "daily_work",
+        "estimated_cost",
+        "dependencies",
+        "duration_days",
+        "skipped",
+        "deleted",
+    ):
         connection.execute(f"ALTER TABLE tasks DROP COLUMN {column}")
     connection.commit()
     connection.close()
@@ -728,6 +849,8 @@ def test_planning_metadata_migration_preserves_existing_saved_tasks(tmp_path):
     assert task["duration_days"] == 1
     assert task["depends_on"] == []
     assert task["daily_work"] == []
+    assert task["skipped"] == 0
+    assert task["deleted"] == 0
 
 
 def test_record_deletion_does_not_reuse_a_rewarded_task_id(workspace):

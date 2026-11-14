@@ -6,7 +6,7 @@ task states and the rules below determine the status. Focus sessions never
 count as completed tasks.
 
 Rules, applied in order:
-1. No tasks -> insufficient_data; all tasks done -> on_track (complete).
+1. No required tasks -> insufficient_data; all required tasks done -> on_track (complete).
 2. Any unfinished task past due, or a passed project deadline -> behind.
 3. Any blocked task, or unfinished task/project deadline within the next
    ``risk_window_days`` days -> at_risk.
@@ -17,7 +17,9 @@ The UI should pass its intended local calendar date explicitly when users are
 in a different time zone from the machine running Python. Dates on the due
 day are due soon, not overdue. Once all tasks are done, the current snapshot
 is reported as on_track with an "all complete" reason; this does not measure
-whether those tasks were finished before their deadlines.
+whether those tasks were finished before their deadlines. Skipped tasks remain
+saved but are excluded from the required-work denominator; deleted tasks are
+excluded from the active snapshot while their history remains stored.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ class ProgressResult:
     as_of: str
     total_tasks: int
     completed_tasks: int
+    skipped_tasks: int
     percent_complete: float
     overdue_task_ids: tuple[int, ...]
     due_soon_task_ids: tuple[int, ...]
@@ -82,12 +85,13 @@ def assess_progress(
     project_deadline = calendar_day(project.get("deadline"), "project deadline")
 
     all_tasks = list(tasks)
-    total = len(all_tasks)
-    if total == 0:
+    total_saved = len(all_tasks)
+    if total_saved == 0:
         return ProgressResult(
             "insufficient_data",
             "No tasks have been saved for this project yet.",
             today.isoformat(),
+            0,
             0,
             0,
             0.0,
@@ -96,6 +100,8 @@ def assess_progress(
             (),
         )
 
+    required_tasks = 0
+    skipped = 0
     completed = 0
     open_tasks: list[tuple[date, int, str, str]] = []
     for position, task in enumerate(all_tasks, start=1):
@@ -109,6 +115,10 @@ def assess_progress(
         status = task.get("status")
         if not isinstance(status, str) or status not in TASK_STATUSES:
             raise ValueError(f"task {task_id} has an unknown status")
+        if task.get("skipped"):
+            skipped += 1
+            continue
+        required_tasks += 1
         if status == "done":
             completed += 1
         else:
@@ -116,10 +126,20 @@ def assess_progress(
 
     common = {
         "as_of": today.isoformat(),
-        "total_tasks": total,
+        "total_tasks": required_tasks,
         "completed_tasks": completed,
-        "percent_complete": round(completed / total * 100, 1),
+        "skipped_tasks": skipped,
+        "percent_complete": round(completed / required_tasks * 100, 1) if required_tasks else 0.0,
     }
+    if required_tasks == 0:
+        return ProgressResult(
+            status="insufficient_data",
+            reason="All saved tasks are marked unnecessary; no required work remains to measure.",
+            overdue_task_ids=(),
+            due_soon_task_ids=(),
+            blocked_task_ids=(),
+            **common,
+        )
     if not open_tasks:
         return ProgressResult(
             status="on_track",

@@ -269,6 +269,51 @@ class Workspace:
             self._sync_completion(db, project_id)
             return updated
 
+    def set_task_skipped(self, project_id: int, task_id: int, skipped: bool) -> dict[str, Any]:
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            current = db.get_task(project_id, task_id)
+            if current is None:
+                raise KeyError(f"task {task_id} is not in project {project_id}")
+            if skipped and current["status"] == "done":
+                raise ValueError("Reopen a completed task before marking it unnecessary.")
+            updated = db.set_task_skipped(project_id, task_id, skipped)
+            self._touch_tasks(db, project_id, [task_id])
+            self._sync_completion(db, project_id)
+            return updated
+
+    def set_tasks_skipped(self, project_id: int, task_ids, skipped: bool = True):
+        ids = set(task_ids)
+        if not ids:
+            raise ValueError("Select at least one task.")
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            tasks = {task["id"]: task for task in db.list_tasks(project_id)}
+            if not ids <= tasks.keys():
+                raise KeyError(f"Selected task(s) are not in project {project_id}.")
+            if skipped and any(tasks[task_id]["status"] == "done" for task_id in ids):
+                raise ValueError("Reopen completed tasks before marking them unnecessary.")
+            for task_id in ids:
+                db.set_task_skipped(project_id, task_id, skipped)
+            self._touch_tasks(db, project_id, ids)
+            self._sync_completion(db, project_id)
+
+    def delete_tasks(self, project_id: int, task_ids):
+        ids = set(task_ids)
+        if not ids:
+            raise ValueError("Select at least one task.")
+        with self._write() as db:
+            self._ensure_open(db, project_id)
+            tasks = {task["id"]: task for task in db.list_tasks(project_id)}
+            if not ids <= tasks.keys():
+                raise KeyError(f"Selected task(s) are not in project {project_id}.")
+            active = self._get(db, "active_focus")
+            if active and active["project_id"] == project_id and active["task_id"] in ids:
+                raise ValueError("End the affected focus session before deleting.")
+            db.delete_tasks(project_id, ids)
+            self._claim_rewards(db, project_id)
+            self._sync_completion(db, project_id)
+
     def settings(self) -> dict[str, Any]:
         with self._db() as db:
             return {**_DEFAULT_SETTINGS, **self._get(db, "settings", {})}
@@ -522,6 +567,7 @@ class Workspace:
             "tasks": [
                 {
                     "task_id": str(task["id"]),
+                    "milestone_id": str(task["milestone_id"]),
                     "title": task["title"],
                     "due_date": task["due_date"],
                     "status": task["status"],
@@ -597,13 +643,10 @@ class Workspace:
     @staticmethod
     def _sync_completion(db, project_id):
         snapshot = db.get_project_snapshot(project_id)
-        tasks = snapshot["tasks"]
+        tasks = [t for t in snapshot["tasks"] if not t.get("skipped")]
         complete = (
             bool(tasks)
             and all(t["status"] == "done" for t in tasks)
-            and all(
-                any(t["milestone_id"] == m["id"] for t in tasks) for m in snapshot["milestones"]
-            )
         )
         key = f"project:{project_id}:completed_at"
         if complete and not Workspace._get(db, key):
@@ -617,12 +660,10 @@ class Workspace:
         with self._db() as db:
             snapshot = db.get_project_snapshot(project_id)
             tasks = snapshot["tasks"]
+            required_tasks = [t for t in tasks if not t.get("skipped")]
             complete = (
-                bool(tasks)
-                and all(t["status"] == "done" for t in tasks)
-                and all(
-                    any(t["milestone_id"] == m["id"] for t in tasks) for m in snapshot["milestones"]
-                )
+                bool(required_tasks)
+                and all(t["status"] == "done" for t in required_tasks)
             )
             completed_at = self._get(db, f"project:{project_id}:completed_at")
             if complete and not completed_at:
@@ -632,9 +673,15 @@ class Workspace:
                 "complete": complete,
                 "completed_at": completed_at,
                 "tasks": len(tasks),
+                "required_tasks": len(required_tasks),
+                "skipped_tasks": len(tasks) - len(required_tasks),
                 "milestones": sum(
-                    bool(owned := [t for t in tasks if t["milestone_id"] == m["id"]])
+                    bool(owned := [t for t in tasks if t["milestone_id"] == m["id"] and not t.get("skipped")])
                     and all(t["status"] == "done" for t in owned)
+                    for m in snapshot["milestones"]
+                ),
+                "required_milestones": sum(
+                    any(t["milestone_id"] == m["id"] and not t.get("skipped") for t in tasks)
                     for m in snapshot["milestones"]
                 ),
                 "focus_seconds": sum(s["duration_seconds"] for s in snapshot["focus_sessions"]),
@@ -658,8 +705,40 @@ class Workspace:
             raise ValueError("Select at least one task.")
         with self._write() as db:
             self._ensure_open(db, project_id)
-            for task_id in ids:
-                db.update_task_status(project_id, task_id, status)
+            tasks = {task["id"]: task for task in db.list_tasks(project_id)}
+            if not ids <= tasks.keys():
+                raise KeyError(f"Selected task(s) are not in project {project_id}.")
+            if status == "done":
+                selected = ids.copy()
+                while selected:
+                    ready = {
+                        task_id
+                        for task_id in selected
+                        if not tasks[task_id].get("skipped")
+                        if all(
+                            dependency not in tasks
+                            or tasks[dependency]["status"] == "done"
+                            or tasks[dependency].get("skipped")
+                            or (dependency in ids and dependency not in selected)
+                            for dependency in tasks[task_id].get("depends_on", [])
+                        )
+                    }
+                    skipped_selected = {task_id for task_id in selected if tasks[task_id].get("skipped")}
+                    if skipped_selected:
+                        raise ValueError("Mark selected tasks as required before completing them.")
+                    if not ready:
+                        blocked_titles = [tasks[task_id]["title"] for task_id in sorted(selected)]
+                        raise ValueError(
+                            "Complete or skip prerequisites before these tasks: "
+                            + ", ".join(blocked_titles)
+                        )
+                    for task_id in ready:
+                        db.update_task_status(project_id, task_id, status)
+                        tasks[task_id]["status"] = "done"
+                    selected -= ready
+            else:
+                for task_id in ids:
+                    db.update_task_status(project_id, task_id, status)
             self._touch_tasks(db, project_id, ids)
             self._claim_rewards(db, project_id)
             self._sync_completion(db, project_id)
@@ -670,11 +749,11 @@ class Workspace:
             tasks = [t for t in db.list_tasks(project_id) if t["milestone_id"] == milestone_id]
             if not tasks:
                 raise ValueError("The milestone has no tasks.")
-            for task in tasks:
-                db.update_task_status(project_id, task["id"], "done")
-            self._touch_tasks(db, project_id, [t["id"] for t in tasks])
-            self._claim_rewards(db, project_id)
-            self._sync_completion(db, project_id)
+            required = [task for task in tasks if not task.get("skipped")]
+            if not required:
+                raise ValueError("The milestone has no required tasks to complete.")
+            if any(t["status"] != "done" and not t.get("skipped") for t in tasks):
+                raise ValueError("Complete each required task before completing the milestone.")
 
     def buy_pet_item(self, project_id, item):
         if item not in PET_SHOP:
