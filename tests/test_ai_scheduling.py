@@ -56,6 +56,9 @@ def test_model_choices_are_preserved_without_count_or_duration_template(lengths)
         "Available calendar days (both endpoints included): 10"
         in model.requests[0]["messages"][0]["content"]
     )
+    prompt = model.requests[0]["messages"][0]["content"].lower()
+    assert "a target date is a deadline, not a command to finish early" in prompt
+    assert "pace them across the available period when that fits the goal" in prompt
     assert len(plan["milestones"]) == len(lengths)
     for expected, actual in zip(raw["milestones"], plan["milestones"]):
         assert actual["start_date"] == expected["start_date"]
@@ -234,6 +237,53 @@ def test_compact_model_offsets_become_exact_dates_without_changing_allocation():
     schema = model.requests[0]["format"]["properties"]["milestones"]["items"]["properties"]
     assert schema["start_day"]["maximum"] == 10
     assert schema["tasks"]["items"]["properties"]["day"]["maximum"] == 10
+
+
+def test_long_date_window_keeps_the_final_target_date_available_across_year_boundary():
+    start = date(2026, 11, 30)
+    deadline = date(2027, 1, 27)
+    wire = {
+        "milestones": [
+            {
+                "title": "Final handoff",
+                "start_day": 1,
+                "end_day": 59,
+                "why": "Complete the final review and handoff near the target date.",
+                "tasks": [
+                    {
+                        "title": "Complete final review",
+                        "day": 58,
+                        "duration_days": 1,
+                        "depends_on": [],
+                        "estimated_minutes": 60,
+                        "daily_work": [{"day": 58, "minutes": 60}],
+                    },
+                    {
+                        "title": "Deliver final files",
+                        "day": 59,
+                        "duration_days": 1,
+                        "depends_on": ["Complete final review"],
+                        "estimated_minutes": 60,
+                        "daily_work": [{"day": 59, "minutes": 60}],
+                    },
+                ],
+            }
+        ]
+    }
+    model = ModelOutputs(wire)
+
+    plan = generate_plan(
+        "Complete a campaign handoff",
+        deadline.isoformat(),
+        start_date=start.isoformat(),
+        client=model,
+    )
+
+    prompt = model.requests[0]["messages"][0]["content"]
+    assert "Project deadline: 2027-01-27" in prompt
+    assert "available_days=59" in prompt
+    assert plan["planned_completion_date"] == deadline.isoformat()
+    assert plan["milestones"][0]["due_date"] == deadline.isoformat()
 
 
 @pytest.mark.parametrize("day", [0, 11, True, 2.5])
