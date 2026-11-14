@@ -5,7 +5,7 @@ Pawgress is a local-first project planner that turns a goal into a dated plan, h
 ## Features
 
 - Generate and review AI-assisted plans with milestones, task dependencies, dates, availability, working-time, and budget constraints.
-- Manage tasks individually or in bulk, filter and sort the timeline, and mark tasks unnecessary.
+- Manage tasks in a row-based table with selection and Done checkboxes, search/filter/sort controls, and confirmed bulk actions.
 - Record focus sessions against a selected task. Focus history is separate from task completion.
 - Earn one treat for a task's first completion, feed or play with the pet, and unlock the ball, cozy bed, house upgrades, and decorations.
 - Choose a dog or cat companion; both share focus, feeding, play, and celebration reactions, with earned decorations shown inside the pet scene.
@@ -17,7 +17,7 @@ Pawgress is a local-first project planner that turns a goal into a dated plan, h
 
 ```text
 app.py                  Streamlit launcher
-pawgress/               Application, planning, storage, progress, agent, and validation modules
+pawgress/               Application, task/focus panels, planning, storage, agent, and validation modules
 assets/                 Unchanged Pawgress logo, dog/cat artwork, room decor, and styles
 data/fixtures/           Synthetic test and schedule fixtures
 tests/                  Unit, integration, and Streamlit workflow tests
@@ -47,7 +47,7 @@ Pawgress uses a local Ollama model for AI planning and chat. Install and start O
 1. **Welcome / Project Selection:** create a project or open an active or archived one.
 2. **Create and review a plan:** select a dog or cat and name it, describe the goal, choose dates and constraints, generate a plan, and review it. A plan is written only after the explicit save confirmation.
 3. **Overview:** read the project summary, current progress, milestone, and upcoming work.
-4. **Timeline & Focus:** select a task, record a focus session, and manage task status, filters, sorting, and bulk actions. A timer ending never completes a task automatically.
+4. **Timeline & Focus:** search and filter task rows, sort by due date/priority/status, select rows for confirmed bulk actions, or check Done for an immediate single-task completion. The focus timer and pet share a panel; pause or end the timer and choose task status afterward. A timer ending never completes a task automatically.
 5. **Earn pet rewards:** first-time task completion grants one treat. Feed the pet or save treats toward the toy ball (two first-time task completions), cozy bed (all required tasks in one milestone), and upgrades. Reward claims belong to a project and are not duplicated when a task is reopened.
 6. **Celebrate completion:** when the last required task is completed, Pawgress shows the named pet, completion percentage, completed-task and milestone counts, and recorded focus time. Skipped tasks do not count as required work.
 7. **Archive:** review the celebration and confirm archiving. Archived projects leave the active-project list and become read-only, while their history and rewards remain available from the archived-project list.

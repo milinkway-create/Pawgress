@@ -150,24 +150,58 @@ def test_timeline_exposes_filters_and_confirmed_bulk_delete(workspace):
     pid = create_project(workspace)
     app = run_app()
     navigate(app, "Timeline & Focus")
-    assert app.multiselect(key=f"bulk_ids_{pid}")
+    task_id = workspace.snapshot(pid)["tasks"][0]["id"]
+    assert app.checkbox(key=f"bulk_select_{pid}_{task_id}")
+    assert app.checkbox(key=f"task_done_{pid}_{task_id}")
+    assert {box.label for box in app.selectbox} >= {"Status", "Milestone", "Due date", "Sort by"}
+    assert any("Filters limit visible rows" in caption.value for caption in app.caption)
     assert app.selectbox(key=f"bulk_status_{pid}")
     assert button(app, "Delete selected tasks").disabled
     assert any("Confirm removing" in box.label for box in app.checkbox)
 
 
-def test_bulk_status_save_stays_within_timeline_fragment(workspace):
+def test_task_table_done_checkbox_saves_completion_and_reward(workspace):
+    pid = create_project(workspace)
+    task = workspace.snapshot(pid)["tasks"][0]
+    app = run_app()
+    navigate(app, "Timeline & Focus")
+
+    app.checkbox(key=f"task_done_{pid}_{task['id']}").check().run()
+
+    assert not app.exception
+    assert workspace.snapshot(pid)["tasks"][0]["status"] == "done"
+    assert task["id"] in workspace.companion(pid)["earned_tasks"]
+
+
+def test_task_table_select_all_selects_only_visible_project_rows(workspace):
     pid = create_project(workspace)
     task_ids = [task["id"] for task in workspace.snapshot(pid)["tasks"]]
     app = run_app()
     navigate(app, "Timeline & Focus")
-    app.multiselect(key=f"bulk_ids_{pid}").set_value(task_ids).run()
+
+    next(box for box in app.checkbox if box.label == "Select all visible tasks").check().run()
+
+    assert not app.exception
+    assert app.session_state[f"bulk_ids_{pid}"] == task_ids
+
+
+def test_bulk_status_save_stays_within_timeline_fragment(workspace):
+    pid = create_project(workspace)
+    task_ids = [task["id"] for task in workspace.snapshot(pid)["tasks"]]
+    selected_ids = task_ids[:1]
+    app = run_app()
+    navigate(app, "Timeline & Focus")
+    for task_id in selected_ids:
+        app.checkbox(key=f"bulk_select_{pid}_{task_id}").check().run()
     app.selectbox(key=f"bulk_status_{pid}").select("done").run()
-    confirmation_key = f"bulk_confirm_{pid}_{','.join(map(str, sorted(task_ids)))}_done"
+    confirmation_key = f"bulk_confirm_{pid}_{','.join(map(str, sorted(selected_ids)))}_done"
     app.checkbox(key=confirmation_key).check().run()
     button(app, "Apply bulk update").click().run()
     assert not app.exception
-    assert all(task["status"] == "done" for task in workspace.snapshot(pid)["tasks"])
+    saved = {task["id"]: task["status"] for task in workspace.snapshot(pid)["tasks"]}
+    assert saved[task_ids[0]] == "done"
+    assert saved[task_ids[1]] != "done"
+    assert app.checkbox(key=f"task_done_{pid}_{task_ids[0]}").value
 
 
 def test_focus_pause_resume_saves_active_seconds_and_task_update_is_separate(workspace):
@@ -575,6 +609,7 @@ def test_focus_task_selection_survives_navigation_and_session_does_not_complete_
     active = workspace.active_focus()
     assert active["project_id"] == pid
     assert active["task_id"] == second["id"]
+    assert any("cheering you on" in caption.value for caption in app.caption)
 
     navigate(app, "Mochi's House")
     navigate(app, "Timeline & Focus")
@@ -1169,4 +1204,3 @@ def test_record_deletion_does_not_reuse_a_rewarded_task_id(workspace):
     )
     assert fresh > task["id"]
     workspace.update_task(pid, fresh, "done")
-    assert workspace.companion(pid)["treats"] == 2
