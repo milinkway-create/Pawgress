@@ -42,6 +42,46 @@ class ModelOutputs:
         return {"role": "assistant", "content": json.dumps(self.plans.pop(0))}
 
 
+def test_long_window_compressed_schedule_is_rejected_and_retried_near_selected_deadline():
+    start = date(2026, 11, 27)
+    deadline = date(2027, 1, 14)
+
+    def schedule(task_day):
+        return {
+            "milestones": [
+                {
+                    "title": "Campaign delivery",
+                    "start_day": 1,
+                    "end_day": task_day,
+                    "why": "Complete the campaign work and final report.",
+                    "tasks": [
+                        {
+                            "title": "Prepare final campaign report",
+                            "day": task_day,
+                            "duration_days": 1,
+                            "depends_on": [],
+                        }
+                    ],
+                }
+            ]
+        }
+
+    model = ModelOutputs(schedule(5), schedule(46))
+    plan = generate_plan(
+        "Prepare a campaign report",
+        deadline.isoformat(),
+        start_date=start.isoformat(),
+        client=model,
+    )
+
+    assert len(model.requests) == 2
+    assert (
+        "finishes 44 days before the selected target"
+        in model.requests[1]["messages"][-1]["content"]
+    )
+    assert plan["planned_completion_date"] == (start + timedelta(days=45)).isoformat()
+
+
 @pytest.mark.parametrize("lengths", [[3, 2, 1, 4], [5, 3, 2], [1, 9], [10]])
 def test_model_choices_are_preserved_without_count_or_duration_template(lengths):
     start = date(2030, 1, 1)
@@ -57,8 +97,8 @@ def test_model_choices_are_preserved_without_count_or_duration_template(lengths)
         in model.requests[0]["messages"][0]["content"]
     )
     prompt = model.requests[0]["messages"][0]["content"].lower()
-    assert "a target date is a deadline, not a command to finish early" in prompt
-    assert "pace them across the available period when that fits the goal" in prompt
+    assert "treat the selected target date as the intended project completion date" in prompt
+    assert "schedule the final required task within the last 10% of the window" in prompt
     assert len(plan["milestones"]) == len(lengths)
     for expected, actual in zip(raw["milestones"], plan["milestones"]):
         assert actual["start_date"] == expected["start_date"]

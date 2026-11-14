@@ -20,7 +20,7 @@
 - `pawgress/task_ui.py`: searchable task list with deadline/status sorting, status selection in the Status column, and expanded per-task edit/delete controls.
 - `assets/logo.png`: the original Pawgress mark used unchanged in the sidebar, browser tab, and assistant avatar.
 - `assets/cat_companion.webp`: generated cat artwork rendered in the same room and reward scene as the dog.
-- `assets/pet-toys-sprite.svg`: transparent cartoon plush bone, catnip fish, and paw-print yarn ball revealed as decoration levels are earned.
+- `assets/pet-toys-sprite.svg`: transparent cartoon plush bone, catnip fish, and paw-print yarn ball unlocked together by the one-time toy collection purchase.
 
 ### Evaluation files
 
@@ -48,8 +48,8 @@
 - The completion screen reports completed tasks out of required tasks alongside milestones and recorded focus duration.
 - Archived projects remain outside the active-project list and retain their saved project history, focus sessions, conversations, and pet rewards.
 - Product Python modules now live in the `pawgress/` package; the root launcher, database path, fixture path, imports, and tests were updated to match.
-- The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while saved home upgrades add room features and decoration upgrades reveal cartoon pet toys from a transparent sprite sheet.
-- Decoration upgrades reveal a generated toy collection inside the pet room, adding distinct dog and cat toys as levels increase instead of emoji markers.
+- The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while house levels style the pet panel and a one-time decoration purchase reveals the full cartoon toy set.
+- Toy ball and house upgrade costs rise by level; the toy collection is a single purchase that reveals all three toys together, with old saved decoration levels still treated as unlocked.
 - The sidebar spacing, project selector, section navigation, and chat panel follow the supplied pre-PR16 layout reference.
 - Task controls were simplified to individual edit/delete actions, four status choices, task search, and sorting by due date or status; the bulk-selection interface was removed.
 - Task status can now be changed directly in the row; only task detail editing and deletion are inside the expandable task section.
@@ -57,12 +57,12 @@
 - Task and focus presentation are separated into `task_ui.py` and `focus_ui.py`; the app module retains shared callbacks and page routing.
 - The welcome screen shows its getting-started steps as a permanent announcement beside dog and cat artwork instead of hiding instructions in a dropdown.
 - Active and archived projects appear in compact two-column cards with colored project headings and distinct active/archive labels.
-- Plan generation treats the target as a final deadline, paces meaningful stages across longer windows when appropriate, and still permits scope-justified early completion without filler.
+- For date windows longer than 30 days, plan generation now rejects schedules that finish outside the final 10% (up to seven days) and asks the model to reallocate existing work without adding filler; shorter windows retain their existing early-finish behavior.
 - Generated Python/test caches and local SQLite files are excluded from Git; no saved database or project data was deleted or migrated.
 
 ## Testing outcomes
 
-- Full regression suite: **195 passed**, with **10 subtests passed**.
+- Full regression suite: **197 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
 - `ruff check .`: passed.
 - `ruff format --check .`: passed.

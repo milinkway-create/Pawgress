@@ -7,7 +7,7 @@ Pawgress is a local-first project planner that turns a goal into a dated plan, h
 - Generate and review AI-assisted plans with milestones, task dependencies, dates, availability, working-time, and budget constraints.
 - Manage tasks in a simple list: change status directly in its column, expand a task to edit its name/deadline or delete it, search, and sort by deadline or status.
 - Record focus sessions against a selected task. Focus history is separate from task completion.
-- Earn one treat for a task's first completion, feed or play with the pet, and unlock the ball, cozy bed, and visible room upgrades. Decoration levels add a plush bone, catnip fish, and paw-print yarn ball; higher house levels add a rug, shelf, wall lights, framed art, and a plant. Toy levels also change the ball's appearance.
+- Earn one treat for a task's first completion, feed or play with the pet, and upgrade the house or toy ball. Toy and house upgrades cost more at each level. A one-time toy collection purchase adds a plush bone, catnip fish, and paw-print yarn ball together.
 - Choose a dog or cat companion; both share focus, feeding, play, and celebration reactions, with earned decorations shown inside the pet scene.
 - Ask the project assistant questions grounded in the selected project's saved records.
 - Review completion totals, milestones, and recorded focus time; confirm archiving when required work is complete.

@@ -401,8 +401,18 @@ def test_pet_is_per_project_safe_names_and_purchases_persist(workspace):
     assert workspace.companion(first)["bed"]
     workspace.buy_pet_item(first, "decoration")
     assert workspace.pet_upgrades(first)["decoration"] == 1
+    with pytest.raises(ValueError, match="highest level"):
+        workspace.buy_pet_item(first, "decoration")
     assert Workspace(workspace.path).snapshot(first)["pet"]["type"] == "cat"
     assert len(SAFE_PET_NAMES) > 3
+
+
+def test_pet_upgrades_have_rising_level_costs_and_one_time_complete_toy_collection():
+    from pawgress.ui_backend import pet_upgrade_cost
+
+    assert [pet_upgrade_cost("toy", level) for level in range(4)] == [2, 3, 4, None]
+    assert [pet_upgrade_cost("house", level) for level in range(4)] == [3, 4, 5, None]
+    assert [pet_upgrade_cost("decoration", level) for level in range(2)] == [2, None]
 
 
 def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatch):
@@ -431,7 +441,7 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
         "feeding",
         {"stage": 1, "bed": True, "ball": True, "treats": 2},
         "Inside",
-        {"house": 3, "toy": 2, "decoration": 3},
+        {"house": 3, "toy": 2, "decoration": 1},
     )
 
     scene = rendered[0]
@@ -442,17 +452,17 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     assert 'class="pg-bed"' in scene
     assert 'class="pg-ball pg-toy-level-2"' in scene
     assert 'class="pg-treat"' in scene
-    assert 'class="pg-room-feature pg-house-rug"' in scene
-    assert 'class="pg-room-feature pg-house-shelf"' in scene
-    assert 'class="pg-room-feature pg-house-lights"' in scene
     assert 'class="pg-room-feature pg-decor-toys"' in scene
     assert "data:image/svg+xml;base64," in scene
-    assert 'aria-label="Pet toy decorations, level 3"' in scene
+    assert 'aria-label="Complete pet toy collection"' in scene
     assert 'class="pg-pet-toy pg-pet-toy-bone"' in scene
     assert 'class="pg-pet-toy pg-pet-toy-fish"' in scene
     assert 'class="pg-pet-toy pg-pet-toy-yarn"' in scene
-    assert 'class="pg-room-feature pg-decor-frame"' in scene
-    assert 'class="pg-room-feature pg-decor-plant"' in scene
+    assert "pg-house-rug" not in scene
+    assert "pg-house-shelf" not in scene
+    assert "pg-house-lights" not in scene
+    assert "pg-decor-frame" not in scene
+    assert "pg-decor-plant" not in scene
     assert "🌿" not in scene
 
 
