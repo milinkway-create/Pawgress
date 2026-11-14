@@ -30,6 +30,19 @@ def test_welcome_has_three_routes_and_never_writes_a_project(empty_workspace):
     assert not app.exception
 
 
+def test_welcome_board_shows_instructions_and_both_companion_images(empty_workspace):
+    app = run_app(False)
+
+    assert any("one paw-step at a time" in item.value for item in app.subheader)
+    assert any("Create a project and choose a dog or cat." in item.value for item in app.markdown)
+    assert any(
+        "Choose your companion when you start a project." in item.value for item in app.caption
+    )
+    assert len(app.image) == 2
+    assert not any(item.label == "How to use Pawgress" for item in app.expander)
+    assert not app.exception
+
+
 def test_new_project_date_controls_keep_selected_calendar_days(empty_workspace):
     from datetime import date, timedelta
 
