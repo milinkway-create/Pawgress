@@ -31,6 +31,7 @@ the database with other team members.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Sequence
 from contextlib import contextmanager
@@ -127,6 +128,8 @@ class PawgressDB:
                     CHECK (status IN ('not_started', 'in_progress', 'blocked', 'done')),
                 position INTEGER NOT NULL,
                 estimated_minutes INTEGER CHECK (estimated_minutes IS NULL OR estimated_minutes > 0),
+                duration_days INTEGER NOT NULL DEFAULT 1 CHECK (duration_days > 0),
+                dependencies TEXT NOT NULL DEFAULT '[]',
                 completed_at TEXT
             )""",
             """CREATE TABLE IF NOT EXISTS focus_sessions (
@@ -149,13 +152,23 @@ class PawgressDB:
             for table, additions in {
                 "projects": ("start_date",),
                 "milestones": ("start_date", "rationale"),
+                "tasks": ("duration_days", "dependencies"),
             }.items():
                 columns = {
                     row["name"] for row in self.connection.execute(f"PRAGMA table_info({table})")
                 }
                 for column in additions:
                     if column not in columns:
-                        self.connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+                        definition = (
+                            "INTEGER NOT NULL DEFAULT 1 CHECK (duration_days > 0)"
+                            if column == "duration_days"
+                            else "TEXT NOT NULL DEFAULT '[]'"
+                            if column == "dependencies"
+                            else "TEXT"
+                        )
+                        self.connection.execute(
+                            f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
+                        )
 
     def create_project(
         self, goal: str, deadline: str | date, *, start_date: str | date | None = None
@@ -246,6 +259,10 @@ class PawgressDB:
     ) -> dict[str, list[int]]:
         milestone_ids: list[int] = []
         task_ids: list[int] = []
+        task_id_by_title = {
+            task["title"]: None for milestone in milestones for task in milestone["tasks"]
+        }
+        task_dependency_titles = []
         for milestone_position, milestone in enumerate(milestones):
             cursor = self.connection.execute(
                 "INSERT INTO milestones (project_id, title, due_date, start_date, rationale, position) VALUES (?, ?, ?, ?, ?, ?)",
@@ -263,8 +280,8 @@ class PawgressDB:
             for task_position, task in enumerate(milestone["tasks"]):
                 cursor = self.connection.execute(
                     """INSERT INTO tasks
-                    (project_id, milestone_id, title, due_date, status, position, estimated_minutes, completed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (project_id, milestone_id, title, due_date, status, position, estimated_minutes, duration_days, dependencies, completed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?)""",
                     (
                         project_id,
                         milestone_id,
@@ -273,10 +290,23 @@ class PawgressDB:
                         task["status"],
                         task_position,
                         task.get("estimated_minutes"),
+                        task.get("duration_days", 1),
                         None,
                     ),
                 )
-                task_ids.append(int(cursor.lastrowid))
+                task_id = int(cursor.lastrowid)
+                task_ids.append(task_id)
+                task_id_by_title[task["title"]] = task_id
+                task_dependency_titles.append((task_id, task.get("depends_on", [])))
+        for task_id, dependencies in task_dependency_titles:
+            dependency_ids = [
+                task_id_by_title[value] if isinstance(value, str) else value
+                for value in dependencies
+            ]
+            self.connection.execute(
+                "UPDATE tasks SET dependencies = ? WHERE id = ? AND project_id = ?",
+                (json.dumps(dependency_ids), task_id, project_id),
+            )
         return {"milestone_ids": milestone_ids, "task_ids": task_ids}
 
     def get_project(self, project_id: int) -> Project | None:
@@ -400,7 +430,10 @@ class PawgressDB:
             ORDER BY due_date, milestone_id, position, id""",
             (project_id,),
         ).fetchall()
-        return [dict(row) for row in rows]
+        tasks = [dict(row) for row in rows]
+        for task in tasks:
+            task["depends_on"] = json.loads(task.pop("dependencies", "[]"))
+        return tasks
 
     def get_task(self, project_id: int, task_id: int) -> Task | None:
         row = self.connection.execute(
