@@ -20,6 +20,7 @@
 - `pawgress/task_ui.py`: simple searchable task list with deadline/status sorting, inline status selection, individual task editing, and confirmed deletion.
 - `assets/logo.png`: the original Pawgress mark used unchanged in the sidebar, browser tab, and assistant avatar.
 - `assets/cat_companion.webp`: generated cat artwork rendered in the same room and reward scene as the dog.
+- `assets/pet-toys-sprite.svg`: transparent cartoon plush bone, catnip fish, and paw-print yarn ball revealed as decoration levels are earned.
 
 ### Evaluation files
 
@@ -47,7 +48,8 @@
 - The completion screen reports completed tasks out of required tasks alongside milestones and recorded focus duration.
 - Archived projects remain outside the active-project list and retain their saved project history, focus sessions, conversations, and pet rewards.
 - Product Python modules now live in the `pawgress/` package; the root launcher, database path, fixture path, imports, and tests were updated to match.
-- The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while saved home/decor upgrades add CSS-drawn room features and toy levels visibly restyle the ball.
+- The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while saved home upgrades add room features and decoration upgrades reveal cartoon pet toys from a transparent sprite sheet.
+- Decoration upgrades reveal a generated toy collection inside the pet room, adding distinct dog and cat toys as levels increase instead of emoji markers.
 - The sidebar spacing, project selector, section navigation, and chat panel follow the supplied pre-PR16 layout reference.
 - Task controls were simplified to individual edit/delete actions, four status choices, task search, and sorting by due date or status; the bulk-selection interface was removed.
 - Focus controls and timer sit beside the named pet, with inline descriptions and tooltips explaining task selection, recorded duration, and status choices.
