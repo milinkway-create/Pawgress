@@ -7,11 +7,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from agent import AgentError, ask_project_agent, check_schedule, fixture_schedule_reader
-from db import PawgressDB
-from model_client import OllamaClient
+from pawgress.agent import AgentError, ask_project_agent, check_schedule, fixture_schedule_reader
+from pawgress.db import PawgressDB
+from pawgress.model_client import OllamaClient
+from pawgress.ui_backend import Workspace
 from tests.helpers import button, navigate, run_app
-from ui_backend import Workspace
 
 
 class StreamingClient:
