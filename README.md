@@ -8,6 +8,7 @@ Pawgress is a local-first project planner that turns a goal into a dated plan, h
 - Manage tasks individually or in bulk, filter and sort the timeline, and mark tasks unnecessary.
 - Record focus sessions against a selected task. Focus history is separate from task completion.
 - Earn one treat for a task's first completion, feed or play with the pet, and unlock the ball, cozy bed, house upgrades, and decorations.
+- Choose a dog or cat companion; both share focus, feeding, play, and celebration reactions, with earned decorations shown inside the pet scene.
 - Ask the project assistant questions grounded in the selected project's saved records.
 - Review completion totals, milestones, and recorded focus time; confirm archiving when required work is complete.
 - Reopen archived projects as read-only records while preserving project history, focus sessions, conversations, and pet rewards.
@@ -17,7 +18,7 @@ Pawgress is a local-first project planner that turns a goal into a dated plan, h
 ```text
 app.py                  Streamlit launcher
 pawgress/               Application, planning, storage, progress, agent, and validation modules
-assets/                 Pet artwork and application styles
+assets/                 Unchanged Pawgress logo, dog/cat artwork, room decor, and styles
 data/fixtures/           Synthetic test and schedule fixtures
 tests/                  Unit, integration, and Streamlit workflow tests
 evaluation/             Deterministic and optional live plan/agent evaluations
