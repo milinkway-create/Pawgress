@@ -624,7 +624,7 @@ def test_high_detail_does_not_allow_redundant_milestones_or_duplicate_tasks():
     start = date(2026, 11, 16)
     plan = _feasible_wire_plan(start)
     plan["milestones"].append(deepcopy(plan["milestones"][0]))
-    with pytest.raises(planner.PlanValidationError, match="duplicates or closely repeats"):
+    with pytest.raises(planner.PlanValidationError, match="Duplicate milestone"):
         planner.validate_plan(
             planner._calendar_model_plan(plan, start, 7),
             (start + timedelta(days=6)).isoformat(),
@@ -652,6 +652,32 @@ def test_impossible_one_day_capacity_deadline_returns_alternatives_not_a_fake_pl
             client=Client(),
             max_retries=0,
             constraints={"daily_capacity_minutes": 120},
+        )
+
+
+def test_model_can_explain_infeasibility_without_returning_a_fake_schedule():
+    start = date(2026, 11, 16)
+
+    class Client:
+        def chat(self, **kwargs):
+            return {
+                "content": json.dumps(
+                    {
+                        "feasible": False,
+                        "infeasible_reason": "Required review cannot fit the one available workday.",
+                        "milestones": [],
+                    }
+                )
+            }
+
+    with pytest.raises(planner.PlanValidationError, match="Required review cannot fit"):
+        planner.generate_plan(
+            "Ship the reviewed deliverable",
+            start.isoformat(),
+            start_date=start,
+            client=Client(),
+            max_retries=0,
+            constraints={"daily_capacity_minutes": 60},
         )
 
 
