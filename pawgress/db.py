@@ -40,8 +40,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from schemas import TASK_STATUSES, FocusSession, Milestone, Project, Task
-from validation import (
+from .schemas import TASK_STATUSES, FocusSession, Milestone, Project, Task
+from .validation import (
     calendar_day,
     planning_window,
     prepare_milestones,
@@ -49,7 +49,7 @@ from validation import (
     utc_timestamp,
 )
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "local" / "pawgress.sqlite3"
+DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "local" / "pawgress.sqlite3"
 
 
 class PawgressDB:

@@ -9,8 +9,8 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from model_client import DEFAULT_MODEL, OllamaClient
-from validation import calendar_day, planning_window, prepare_milestones, required_text
+from .model_client import DEFAULT_MODEL, OllamaClient
+from .validation import calendar_day, planning_window, prepare_milestones, required_text
 
 
 class PlanValidationError(ValueError):
@@ -658,7 +658,7 @@ def propose_replan(snapshot, deadline, *, model=DEFAULT_MODEL, client=None, as_o
             raw["explanation"] = (
                 "These are proposed dates only. The saved project remains unchanged until you approve them."
             )
-        from validation import calendar_day
+        from .validation import calendar_day
 
         if set(raw["task_dates"]) != {str(t["id"]) for t in pending} or set(
             raw["milestone_dates"]

@@ -29,8 +29,8 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any
 
-from schemas import TASK_STATUSES, ProgressStatus
-from validation import calendar_day
+from .schemas import TASK_STATUSES, ProgressStatus
+from .validation import calendar_day
 
 
 @dataclass(frozen=True)

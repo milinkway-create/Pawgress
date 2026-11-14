@@ -6,9 +6,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from agent import check_schedule
-from db import PawgressDB
-from ui_backend import Workspace
+from pawgress.agent import check_schedule
+from pawgress.db import PawgressDB
+from pawgress.ui_backend import Workspace
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -135,6 +135,14 @@ class WorkspaceTests(unittest.TestCase):
         self.workspace.feed_pet(self.project_id)
         with self.assertRaisesRegex(ValueError, "earn a treat"):
             self.workspace.feed_pet(self.project_id)
+
+    def test_completion_celebration_is_claimed_once_and_survives_restart(self):
+        first, second = [task["id"] for task in self.tasks]
+        self.assertFalse(self.workspace.claim_completion_celebration(self.project_id))
+        self.workspace.update_tasks(self.project_id, [first, second], "done")
+        self.assertTrue(self.workspace.claim_completion_celebration(self.project_id))
+        self.assertFalse(Workspace(self.path).claim_completion_celebration(self.project_id))
+        self.assertEqual(self.workspace.completion_summary(self.project_id)["completed_tasks"], 2)
 
     def test_skipped_work_does_not_block_required_milestone_pet_reward(self):
         first, second = [task["id"] for task in self.tasks]

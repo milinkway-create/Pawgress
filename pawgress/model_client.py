@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from validation import required_text
+from .validation import required_text
 
 DEFAULT_MODEL = "qwen3:4b"
 DEFAULT_HOST = "http://127.0.0.1:11434"

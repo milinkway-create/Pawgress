@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from planner import PlanValidationError, generate_plan, validate_plan
+from pawgress.planner import PlanValidationError, generate_plan, validate_plan
 
 FIXTURES = Path(__file__).parents[1] / "data" / "fixtures"
 
@@ -79,7 +79,7 @@ def test_preliminary_rule_cases_match_labeled_contract():
 
 
 def test_estimates_survive_model_validation_and_database_save(tmp_path):
-    from db import PawgressDB
+    from pawgress.db import PawgressDB
 
     due = "2030-01-22"
     raw = {

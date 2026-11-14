@@ -19,12 +19,12 @@ from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from db import DEFAULT_DB_PATH, PawgressDB
-from model_client import DEFAULT_HOST, DEFAULT_MODEL, normalize_host
-from planner import milestone_preference, validate_plan
-from progress import assess_progress
-from public_reply import public_text
-from validation import calendar_day, required_text, utc_timestamp
+from .db import DEFAULT_DB_PATH, PawgressDB
+from .model_client import DEFAULT_HOST, DEFAULT_MODEL, normalize_host
+from .planner import milestone_preference, validate_plan
+from .progress import assess_progress
+from .public_reply import public_text
+from .validation import calendar_day, required_text, utc_timestamp
 
 _UI_LOCK = RLock()
 SAFE_PET_NAMES = ("Mochi", "Coco", "Maple", "Pip", "Sunny", "Peanut", "Olive", "Biscuit")
@@ -668,6 +668,7 @@ class Workspace:
                 "complete": complete,
                 "completed_at": completed_at,
                 "tasks": len(tasks),
+                "completed_tasks": sum(t["status"] == "done" for t in required_tasks),
                 "required_tasks": len(required_tasks),
                 "skipped_tasks": len(tasks) - len(required_tasks),
                 "milestones": sum(
@@ -689,6 +690,19 @@ class Workspace:
                 "start_date": snapshot["project"].get("start_date")
                 or snapshot["project"]["created_at"][:10],
             }
+
+    def claim_completion_celebration(self, project_id):
+        """Return True once when required work first reaches completion."""
+        with self._write() as db:
+            snapshot = db.get_project_snapshot(project_id)
+            required = [task for task in snapshot["tasks"] if not task.get("skipped")]
+            if not required or any(task["status"] != "done" for task in required):
+                return False
+            key = f"project:{project_id}:celebration_shown"
+            if self._get(db, key, False):
+                return False
+            self._put(db, key, True)
+            return True
 
     def archive_project(self, project_id):
         with self._write() as db:
@@ -889,7 +903,7 @@ class Workspace:
         """Editable projects may contain an empty milestone or no tasks while being organized."""
         snapshot = db.get_project_snapshot(project_id)
         project = snapshot["project"]
-        from validation import planning_window, prepare_milestones
+        from .validation import planning_window, prepare_milestones
 
         deadline, start = planning_window(project["deadline"], project.get("start_date"))
         validated_phases = []
