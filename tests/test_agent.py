@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
-from agent import (
+from pawgress.agent import (
     FIXTURE_PATH,
     AgentError,
     ask_project_agent,
