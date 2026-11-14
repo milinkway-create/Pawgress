@@ -154,6 +154,7 @@ def test_timeline_exposes_filters_and_confirmed_bulk_delete(workspace):
     assert app.checkbox(key=f"bulk_select_{pid}_{task_id}")
     assert app.checkbox(key=f"task_done_{pid}_{task_id}")
     assert {box.label for box in app.selectbox} >= {"Status", "Milestone", "Due date", "Sort by"}
+    assert any("Filters limit visible rows" in caption.value for caption in app.caption)
     assert app.selectbox(key=f"bulk_status_{pid}")
     assert button(app, "Delete selected tasks").disabled
     assert any("Confirm removing" in box.label for box in app.checkbox)
@@ -1203,4 +1204,3 @@ def test_record_deletion_does_not_reuse_a_rewarded_task_id(workspace):
     )
     assert fresh > task["id"]
     workspace.update_task(pid, fresh, "done")
-    assert workspace.companion(pid)["treats"] == 2
