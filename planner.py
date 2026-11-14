@@ -555,6 +555,7 @@ def generate_plan(
                 constraints=supplied_constraints,
             )
             _check_milestone_count(plan, preference)
+            plan["applied_constraints"] = constraint_summary
             return plan
         except (AttributeError, KeyError, TypeError, json.JSONDecodeError) as exc:
             error = PlanValidationError("Ollama did not return valid plan JSON.")
