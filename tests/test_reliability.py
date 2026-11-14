@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from db import PawgressDB
-from ui_backend import Workspace
+from pawgress.db import PawgressDB
+from pawgress.ui_backend import Workspace
 
 
 @pytest.fixture
