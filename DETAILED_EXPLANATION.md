@@ -17,14 +17,21 @@
 - `pawgress/ui_backend.py`: persistence adapter for UI state, project operations, reward claims, focus lifecycle, and archive rules.
 - `pawgress/validation.py`: shared date, text, schedule, and timestamp validation.
 
+### Evaluation files
+
+- `evaluation/e2e.py`: verifies an accepted plan through temporary SQLite storage and a read-only agent query without touching user data.
+- `evaluation/run.py`: runs deterministic planning/agent checks and optionally evaluates configured live models, writing reports under `evaluation/results/`.
+
 ### Test files
 
 - `tests/helpers.py`: shared Streamlit `AppTest` setup and navigation helpers.
 - `tests/test_agent.py`: schedule-agent validation, context, and answer behavior.
+- `tests/test_ai_scheduling.py`: model-selected milestone detail and date-range generation, approval, and persistence.
 - `tests/test_app.py`: project, task, pet, focus, completion, archive, and end-to-end UI/database workflow tests.
 - `tests/test_chat_and_project_controls.py`: chat, project editing, deadline changes, and saved-state behavior.
 - `tests/test_model_client.py`: local model client request and error handling.
 - `tests/test_onboarding.py`: welcome, plan review, companion selection, and archived-project UI tests.
+- `tests/test_planner.py`: planner constraints, fixture validation, and evaluation metrics.
 - `tests/test_public_reply.py`: public response parsing and reasoning suppression tests.
 - `tests/test_reliability.py`: persistence and failure-recovery checks.
 - `tests/test_ui_backend.py`: SQLite lifecycle, task/reward idempotence, focus-session, and project-isolation tests.
@@ -40,11 +47,11 @@
 
 ## Testing outcomes
 
-- Full regression suite: **147 passed**, with **10 subtests passed**.
+- Full regression suite: **189 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
-- `ruff check app.py pawgress tests`: passed.
-- `ruff format --check app.py pawgress tests`: passed.
-- `python -m compileall -q app.py pawgress`: passed.
+- `ruff check .`: passed.
+- `ruff format --check .`: passed.
+- `python -m compileall -q app.py pawgress evaluation`: passed.
 
 ## Remaining known issues
 
