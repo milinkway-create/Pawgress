@@ -1247,86 +1247,26 @@ def save_task_status(project_id, task_id):
     apply_task_status(project_id, task_id, status)
 
 
-def save_task_done(project_id, task_id):
-    key = f"task_done_{project_id}_{task_id}"
-    old_task = next(
-        task for task in workspace().snapshot(project_id)["tasks"] if task["id"] == task_id
-    )
-    status = "done" if st.session_state.get(key) else "in_progress"
-    if not apply_task_status(project_id, task_id, status):
-        st.session_state[key] = old_task["status"] == "done"
-
-
-def save_task_skipped(project_id, task_id):
-    key = f"task_skipped_{project_id}_{task_id}"
+def save_task_edit(project_id, task_id):
     try:
-        was_complete = workspace().completion_summary(project_id)["complete"]
-        workspace().set_task_skipped(project_id, task_id, st.session_state[key])
-        maybe_celebrate_completion(project_id, was_complete)
-    except (ValueError, KeyError, sqlite3.Error) as error:
-        st.session_state.task_update_error = str(error)
-
-
-def save_bulk_update(project_id):
-    try:
-        was_complete = workspace().completion_summary(project_id)["complete"]
-        before = workspace().companion(project_id)
-        status = st.session_state.get(f"bulk_status_{project_id}", "not_started")
-        selected = st.session_state.get(f"bulk_ids_{project_id}", [])
-        workspace().update_tasks(
+        workspace().edit_record(
             project_id,
-            selected,
-            status,
+            "task",
+            record_id=task_id,
+            title=st.session_state[f"task_title_{project_id}_{task_id}"],
+            due_date=st.session_state[f"task_due_{project_id}_{task_id}"],
         )
-        for task_id in selected:
-            st.session_state[f"task_status_{project_id}_{task_id}"] = status
-            st.session_state[f"task_done_{project_id}_{task_id}"] = status == "done"
-        clear_task_selection(project_id)
-        maybe_celebrate_completion(project_id, was_complete)
-        after = workspace().companion(project_id)
-        if status == "done" and len(after["earned_tasks"]) > len(before["earned_tasks"]):
-            pet = workspace().snapshot(project_id)["pet"]
-            milestone = len(after["earned_milestones"]) > len(before["earned_milestones"])
-            st.session_state[f"pet_event_{project_id}"] = {
-                "kind": "milestone_complete" if milestone else "task_complete",
-                "until": time.time() + 18,
-                "message": f"{pet['name']} celebrates a finished milestone!"
-                if milestone
-                else f"{pet['name']} celebrates the newly completed tasks!",
-            }
+        st.session_state.notice = "Task details saved."
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.task_update_error = str(error)
 
 
-def save_bulk_delete(project_id):
+def save_task_delete(project_id, task_id):
     try:
-        workspace().delete_tasks(project_id, st.session_state.get(f"bulk_ids_{project_id}", []))
-        clear_task_selection(project_id)
+        workspace().delete_tasks(project_id, [task_id])
+        st.session_state.notice = "Task deleted. Its focus history is preserved."
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.task_update_error = str(error)
-
-
-def save_bulk_skip(project_id):
-    try:
-        was_complete = workspace().completion_summary(project_id)["complete"]
-        selected = st.session_state.get(f"bulk_ids_{project_id}", [])
-        workspace().set_tasks_skipped(project_id, selected, True)
-        for task_id in selected:
-            st.session_state[f"task_skipped_{project_id}_{task_id}"] = True
-        clear_task_selection(project_id)
-        maybe_celebrate_completion(project_id, was_complete)
-    except (ValueError, KeyError, sqlite3.Error) as error:
-        st.session_state.task_update_error = str(error)
-
-
-def clear_task_selection(project_id):
-    selected = st.session_state.get(f"bulk_ids_{project_id}", [])
-    for task_id in selected:
-        st.session_state[f"bulk_select_{project_id}_{task_id}"] = False
-    for key in tuple(st.session_state):
-        if key.startswith(f"bulk_select_all_{project_id}_"):
-            st.session_state[key] = False
-    st.session_state[f"bulk_ids_{project_id}"] = []
 
 
 def house_page(project_id, read_only=False):
@@ -1834,11 +1774,8 @@ TASK_UI = TaskUIHooks(
     status_labels=STATUS_LABELS,
     progress_labels=PROGRESS_LABELS,
     save_task_status=save_task_status,
-    save_task_done=save_task_done,
-    save_task_skipped=save_task_skipped,
-    save_bulk_update=save_bulk_update,
-    save_bulk_delete=save_bulk_delete,
-    save_bulk_skip=save_bulk_skip,
+    save_task_edit=save_task_edit,
+    save_task_delete=save_task_delete,
 )
 
 
