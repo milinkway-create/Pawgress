@@ -90,7 +90,7 @@ def asset(name: str) -> str:
     path = ROOT / "assets" / name
     optimized = path.with_suffix(".webp")
     path = optimized if optimized.exists() else path
-    mime = "image/webp" if path.suffix == ".webp" else "image/png"
+    mime = {".webp": "image/webp", ".svg": "image/svg+xml"}.get(path.suffix, "image/png")
     return f"data:{mime};base64," + b64encode(path.read_bytes()).decode("ascii")
 
 
@@ -162,7 +162,17 @@ def draw_pet(
         if house_level >= 3:
             room_features += '<div class="pg-room-feature pg-house-lights" role="img" aria-label="Warm house lights upgrade"></div>'
         if decoration_level >= 1:
-            room_features += '<div class="pg-room-feature pg-decor-garland" role="img" aria-label="Decorative wall garland"></div>'
+            toy_names = ("plush bone", "catnip fish", "paw-print yarn ball")
+            toy_slots = ("bone", "fish", "yarn")
+            toys = "".join(
+                f'<span class="pg-pet-toy pg-pet-toy-{toy_slots[index]}" role="img" aria-label="Cartoon {toy_names[index]}"></span>'
+                for index in range(decoration_level)
+            )
+            room_features += (
+                f'<div class="pg-room-feature pg-decor-toys" role="group" '
+                f'aria-label="Pet toy decorations, level {decoration_level}" '
+                f"style=\"--pet-toy-sprite: url('{asset('pet-toys-sprite.svg')}')\">{toys}</div>"
+            )
         if decoration_level >= 2:
             room_features += '<div class="pg-room-feature pg-decor-frame" role="img" aria-label="Framed pet portrait decoration"></div>'
         if decoration_level >= 3:
