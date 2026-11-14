@@ -494,7 +494,8 @@ class Workspace:
         milestones = set(reward["earned_milestones"])
         for milestone in snapshot["milestones"]:
             tasks = [task for task in snapshot["tasks"] if task["milestone_id"] == milestone["id"]]
-            if tasks and all(task["id"] in done for task in tasks):
+            required = [task for task in tasks if not task.get("skipped")]
+            if required and all(task["id"] in done for task in required):
                 milestones.add(milestone["id"])
         reward["earned_milestones"] = sorted(milestones)
         reward.update(

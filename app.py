@@ -109,7 +109,12 @@ def draw_pet(state: str, companion: dict | None = None, room: str = "Inside") ->
         for unlocked, file, css, alt in (
             (companion["bed"], "item-bed.png", "pg-bed", "Unlocked cozy bed"),
             (companion["ball"], "item-ball.png", "pg-ball", "Unlocked toy ball"),
-            (companion["treats"] > 0, "item-treat.png", "pg-treat", "Treat bowl"),
+            (
+                companion["treats"] > 0 or state == "feeding",
+                "item-treat.png",
+                "pg-treat",
+                "Treat bowl",
+            ),
         ):
             if unlocked:
                 extra += f'<img class="{css}" src="{asset(file)}" alt="{alt}">'
@@ -117,11 +122,30 @@ def draw_pet(state: str, companion: dict | None = None, room: str = "Inside") ->
         "idle": "waiting for your next step",
         "focusing": "building alongside you",
         "session_finished": "celebrating a saved focus session",
+        "feeding": "enjoying a treat",
+        "playing": "playing with you",
+        "task_complete": "celebrating a completed task",
+        "milestone_complete": "celebrating a completed milestone",
     }[state]
-    moving = state == "focusing" and not settings["reduced_motion"]
+    moving = (
+        state in {"focusing", "feeding", "playing", "task_complete", "milestone_complete"}
+        and not settings["reduced_motion"]
+    )
+    dog_pose = {
+        "feeding": "idle",
+        "playing": "focusing",
+        "task_complete": "session_finished",
+        "milestone_complete": "session_finished",
+    }.get(state, state)
     if pet["type"] == "cat":
-        happy = state == "session_finished"
-        st.html(f'''<div class="pg-cat-home {"pg-cat-moving" if moving else ""}" aria-label="{name}, {state_alt}">
+        happy = state in {
+            "session_finished",
+            "feeding",
+            "playing",
+            "task_complete",
+            "milestone_complete",
+        }
+        st.html(f'''<div class="pg-cat-home pg-pet-{state} {"pg-cat-moving" if moving else ""}" aria-label="{name}, {state_alt}">
           <svg viewBox="0 0 460 260" role="img" aria-label="Cat companion">
           <rect width="460" height="260" rx="24" fill="{"#deeee5" if outside else "#f5e7da"}"/>
           <ellipse cx="230" cy="226" rx="115" ry="14" fill="#d9c8b4"/>
@@ -136,9 +160,9 @@ def draw_pet(state: str, companion: dict | None = None, room: str = "Inside") ->
           <text x="230" y="247" text-anchor="middle" fill="#554435" font-size="16">{name}</text>
           </svg><div class="pg-pet-items">{"🛏️" if companion["bed"] else ""} {"⚽" if companion["ball"] else ""} {"🥣" if companion["treats"] else ""}</div></div>''')
         return
-    st.html(f'''<div class="pg-scene {"outside" if outside else "inside"}" data-pet-state="{state}">
+    st.html(f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" aria-label="{name}, {state_alt}">
       <img class="pg-world" src="{asset(world)}" alt="{"Home construction stage " + str(stage) if outside else "Your companion’s sunlit room"}">
-      {extra}<img class="pg-dog {"building" if moving else ""}" src="{asset(state + ".png")}" alt="{name}, {state_alt}">
+      {extra}<img class="pg-dog {"building" if state == "focusing" and moving else ""}" src="{asset(dog_pose + ".png")}" alt="{name}, {state_alt}">
     </div>''')
 
 
@@ -722,6 +746,12 @@ def end_focus(project_id):
         "task_id": active["task_id"],
         "seconds": session["duration_seconds"],
     }
+    pet = workspace().snapshot(project_id)["pet"]
+    st.session_state[f"pet_event_{project_id}"] = {
+        "kind": "session_finished",
+        "until": time.time() + 18,
+        "message": f"{pet['name']} celebrates your saved {duration(session['duration_seconds'])} focus session!",
+    }
 
 
 def start_focus(project_id):
@@ -750,11 +780,23 @@ def save_focus_result(project_id):
     status = st.session_state.get("focus_finish_choice", "Leave unchanged")
     try:
         if status != "Leave unchanged":
+            before = workspace().companion(project_id)
             workspace().update_task(
                 project_id,
                 finished["task_id"],
                 "done" if status == "Completed" else "in_progress",
             )
+            after = workspace().companion(project_id)
+            if status == "Completed" and len(after["earned_tasks"]) > len(before["earned_tasks"]):
+                pet = workspace().snapshot(project_id)["pet"]
+                milestone = len(after["earned_milestones"]) > len(before["earned_milestones"])
+                st.session_state[f"pet_event_{project_id}"] = {
+                    "kind": "milestone_complete" if milestone else "task_complete",
+                    "until": time.time() + 18,
+                    "message": f"{pet['name']} celebrates a finished milestone!"
+                    if milestone
+                    else f"{pet['name']} celebrates your completed task and earns a treat!",
+                }
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.focus_result_error = str(error)
         return
@@ -963,11 +1005,8 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
     ws = workspace()
     with st.container(key="chat_panel"):
         eyebrow("YOUR PROJECT AGENT")
-        st.subheader(
-            f"Chat with {ws.snapshot(project_id)['pet']['name']}"
-            if project_id
-            else "Plan with Pawgress"
-        )
+        pet = ws.snapshot(project_id)["pet"] if project_id else None
+        st.subheader(f"Chat with {pet['name']}" if project_id else "Plan with Pawgress")
         st.caption("A clear next step, with a little company along the way.")
         conversation = st.container(height=380, border=False, key="chat_history", autoscroll=True)
         with conversation:
@@ -975,9 +1014,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
             if not history:
                 with st.chat_message(
                     "assistant",
-                    avatar="🐱"
-                    if project_id and ws.snapshot(project_id)["pet"]["type"] == "cat"
-                    else "🐶",
+                    avatar=("🐱" if pet["type"] == "cat" else "🐶") if pet else "🐾",
                 ):
                     st.write(
                         "Tell me what’s on your mind—‘I’m stuck’, ‘I only have 20 minutes’, or a question about your project. English and 中文 are welcome."
@@ -996,10 +1033,8 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 previous = message
                 with st.chat_message(
                     message["role"],
-                    avatar="🐱"
-                    if project_id and ws.snapshot(project_id)["pet"]["type"] == "cat"
-                    else "🐶"
-                    if message["role"] == "assistant"
+                    avatar=("🐱" if pet["type"] == "cat" else "🐶")
+                    if message["role"] == "assistant" and pet
                     else None,
                 ):
                     st.markdown(message["content"])
@@ -1257,9 +1292,20 @@ def overview_page(snapshot, assessment):
 
 def save_task_status(project_id, task_id):
     try:
-        workspace().update_task(
-            project_id, task_id, st.session_state[f"task_status_{project_id}_{task_id}"]
-        )
+        status = st.session_state[f"task_status_{project_id}_{task_id}"]
+        before = workspace().companion(project_id)
+        workspace().update_task(project_id, task_id, status)
+        after = workspace().companion(project_id)
+        if status == "done" and len(after["earned_tasks"]) > len(before["earned_tasks"]):
+            pet = workspace().snapshot(project_id)["pet"]
+            milestone = len(after["earned_milestones"]) > len(before["earned_milestones"])
+            st.session_state[f"pet_event_{project_id}"] = {
+                "kind": "milestone_complete" if milestone else "task_complete",
+                "until": time.time() + 18,
+                "message": f"{pet['name']} celebrates a finished milestone!"
+                if milestone
+                else f"{pet['name']} celebrates your completed task and earns a treat!",
+            }
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.task_update_error = str(error)
 
@@ -1274,11 +1320,24 @@ def save_task_skipped(project_id, task_id):
 
 def save_bulk_update(project_id):
     try:
+        before = workspace().companion(project_id)
+        status = st.session_state.get(f"bulk_status_{project_id}", "not_started")
         workspace().update_tasks(
             project_id,
             st.session_state.get(f"bulk_ids_{project_id}", []),
-            st.session_state.get(f"bulk_status_{project_id}", "not_started"),
+            status,
         )
+        after = workspace().companion(project_id)
+        if status == "done" and len(after["earned_tasks"]) > len(before["earned_tasks"]):
+            pet = workspace().snapshot(project_id)["pet"]
+            milestone = len(after["earned_milestones"]) > len(before["earned_milestones"])
+            st.session_state[f"pet_event_{project_id}"] = {
+                "kind": "milestone_complete" if milestone else "task_complete",
+                "until": time.time() + 18,
+                "message": f"{pet['name']} celebrates a finished milestone!"
+                if milestone
+                else f"{pet['name']} celebrates the newly completed tasks!",
+            }
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.task_update_error = str(error)
 
@@ -1486,7 +1545,7 @@ def house_page(project_id, read_only=False):
     active = ws.active_focus()
     focusing = active and active["project_id"] == project_id and not active.get("paused")
     state = (
-        "session_finished"
+        event.get("kind", "session_finished")
         if event.get("until", 0) > time.time()
         else "focusing"
         if focusing
@@ -1507,24 +1566,62 @@ def house_page(project_id, read_only=False):
     if event.get("until", 0) > time.time():
         st.success(event["message"])
     st.write(
-        f"First-time tasks celebrated: **{len(reward['earned_tasks'])}** · Milestone achievements: **{len(reward['earned_milestones'])}**"
+        f"**{len(reward['earned_tasks'])}** first-time task treats earned · **{len(reward['earned_milestones'])}** milestone celebrations"
     )
     st.caption(
-        "One first-time task completion earns one treat point. Feed for one point, or save points for upgrades. Reopening a task never duplicates its reward. Earned unlocks are permanent for this project."
+        "Each task earns one treat the first time it is completed. Reopening it never duplicates the reward. Rewards and upgrades stay with this project."
     )
-    st.write(
-        f"Ball: {'Unlocked' if reward['ball'] else str(len(reward['earned_tasks'])) + '/2 tasks'} · Cozy bed: {'Unlocked' if reward['bed'] else 'Complete every task in one milestone'}"
+    ball_progress = min(1.0, len(reward["earned_tasks"]) / 2)
+    bed_progress = 1.0 if reward["bed"] else 0.0
+    if not reward["bed"]:
+        milestone_tasks = {
+            milestone["id"]: [
+                task
+                for task in snapshot["tasks"]
+                if task["milestone_id"] == milestone["id"] and not task.get("skipped")
+            ]
+            for milestone in snapshot["milestones"]
+        }
+        best = max(
+            (
+                sum(task["status"] == "done" for task in tasks) / len(tasks)
+                for tasks in milestone_tasks.values()
+                if tasks
+            ),
+            default=0.0,
+        )
+        bed_progress = best
+    bed_done = round(bed_progress * 100)
+    bed_label = (
+        "Unlocked" if reward["bed"] else f"{bed_done}% of one milestone's required tasks complete"
+    )
+    ball_label = (
+        "Unlocked"
+        if reward["ball"]
+        else f"{len(reward['earned_tasks'])}/2 first-time task completions"
+    )
+    p1, p2 = st.columns(2)
+    with p1:
+        st.markdown(f"**Toy ball** · {ball_label}")
+        st.progress(ball_progress)
+    with p2:
+        st.markdown(f"**Cozy bed** · {bed_label}")
+        st.progress(bed_progress)
+    st.caption(
+        "Toy upgrades cost 2 treat points, house upgrades cost 3, and decorations cost 1. Each can be upgraded up to three times."
     )
     a, b = st.columns(2)
     if a.button("Give a treat", disabled=read_only or reward["treats"] < 1):
         ws.feed_pet(project_id)
         st.session_state[f"pet_event_{project_id}"] = {
+            "kind": "feeding",
             "until": time.time() + 15,
             "message": f"{pet['name']} enjoys a snack!",
         }
         st.rerun()
     if b.button("Play together", disabled=read_only or not reward["ball"]):
         st.session_state[f"pet_event_{project_id}"] = {
+            "kind": "playing",
             "until": time.time() + 15,
             "message": f"{pet['name']} is ready to play!",
         }

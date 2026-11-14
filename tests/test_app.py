@@ -80,6 +80,36 @@ def test_saved_project_has_readonly_overview_and_all_four_sections(workspace):
     assert len(app.chat_input) == 1
 
 
+def test_pet_events_and_unlock_progress_follow_saved_project_state(workspace):
+    pid = create_project(workspace, "cat", "Olive")
+    snapshot = workspace.snapshot(pid)
+    task = snapshot["tasks"][0]
+    app = run_app()
+    assert app.radio(key="navigation").options[2] == "Olive's House"
+    navigate(app, "Timeline & Focus")
+    app.selectbox(key=f"task_status_{pid}_{task['id']}").select("done")
+    app.button(key=f"update_{task['id']}").click().run()
+    assert app.session_state[f"pet_event_{pid}"]["kind"] == "task_complete"
+    navigate(app, "Olive's House")
+    assert any("Olive celebrates your completed task" in box.value for box in app.success)
+    assert workspace.companion(pid)["treats"] == 1
+
+
+def test_focus_save_triggers_project_pet_celebration(workspace):
+    pid = create_project(workspace, "dog", "Maple")
+    task_id = workspace.snapshot(pid)["tasks"][0]["id"]
+    start = datetime.now(timezone.utc) - timedelta(seconds=3)
+    workspace.start_focus(pid, task_id, now=start)
+    app = run_app()
+    navigate(app, "Timeline & Focus")
+    button(app, "End session").click().run()
+    assert app.session_state[f"pet_event_{pid}"]["kind"] == "session_finished"
+    assert "Maple celebrates your saved" in app.session_state[f"pet_event_{pid}"]["message"]
+    navigate(app, "Maple's House")
+    assert any("Maple celebrates your saved" in box.value for box in app.success)
+    assert workspace.companion(pid)["treats"] == 0
+
+
 def test_timeline_exposes_filters_and_confirmed_bulk_delete(workspace):
     pid = create_project(workspace)
     app = run_app()
