@@ -7,7 +7,6 @@ import re
 from copy import deepcopy
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-from difflib import SequenceMatcher
 from typing import Any
 
 from model_client import DEFAULT_MODEL, OllamaClient
@@ -28,7 +27,7 @@ PLAN_SCHEMA = {
         "infeasible_reason": {"type": "string", "maxLength": 500},
         "milestones": {
             "type": "array",
-            "minItems": 0,
+            "minItems": 1,
             "items": {
                 "type": "object",
                 "required": ["title", "start_day", "end_day", "why", "tasks"],
@@ -155,9 +154,18 @@ def _model_schema(window_days, milestone_detail="auto", constraints=None):
     schema = deepcopy(PLAN_SCHEMA)
     preference = milestone_preference(milestone_detail)
     items = schema["properties"]["milestones"]
-    # Feasible plans are checked against the selected minimum after parsing;
-    # an infeasible response needs to be able to return an empty milestone list.
-    items["minItems"] = 0
+    has_hard_constraints = bool(
+        constraints
+        and (
+            constraints.get("unavailable_dates")
+            or constraints.get("available_weekdays") != set(range(7))
+            or constraints.get("daily_capacity_minutes") is not None
+            or constraints.get("budget_amount") is not None
+        )
+    )
+    # Let constrained generation report infeasibility without inventing phases.
+    # For ordinary plans, keep the selected preference in the schema itself.
+    items["minItems"] = 0 if has_hard_constraints else preference["min"]
     if preference["max"] is not None:
         items["maxItems"] = preference["max"]
     phase = items["items"]["properties"]
@@ -307,49 +315,42 @@ def _budget_from_goal(goal: str) -> tuple[float | None, str | None]:
 
 def _validate_feasibility(milestones, constraints, *, require_estimates):
     rules = normalize_constraints(constraints)
+    estimate_required = bool(
+        require_estimates
+        and (
+            rules["unavailable_dates"]
+            or rules["available_weekdays"] != set(range(7))
+            or rules["daily_capacity_minutes"] is not None
+            or rules["budget_amount"] is not None
+        )
+    )
     daily_totals: dict[str, int] = {}
     total_cost = Decimal("0")
     task_titles = set()
     milestone_titles = set()
     for milestone in milestones:
         key = milestone["title"].casefold().strip()
-        if any(
-            key == previous
-            or (
-                min(len(key), len(previous)) >= 14
-                and SequenceMatcher(None, key, previous).ratio() >= 0.9
-            )
-            for previous in milestone_titles
-        ):
+        if key in milestone_titles:
             raise PlanValidationError(
-                f"Milestone '{milestone['title']}' duplicates or closely repeats another project stage."
+                f"Duplicate milestone '{milestone['title']}' repeats a project stage."
             )
         milestone_titles.add(key)
     tasks = [task for milestone in milestones for task in milestone["tasks"]]
     for task in tasks:
         title = task["title"].casefold().strip()
-        if any(
-            title == previous
-            or (
-                min(len(title), len(previous)) >= 14
-                and SequenceMatcher(None, title, previous).ratio() >= 0.9
-            )
-            for previous in task_titles
-        ):
-            raise PlanValidationError(
-                f"Task '{task['title']}' duplicates or closely repeats existing work."
-            )
+        if title in task_titles:
+            raise PlanValidationError(f"Duplicate task '{task['title']}' adds repeated work.")
         task_titles.add(title)
         estimate = task.get("estimated_minutes")
         work = task.get("daily_work")
-        if require_estimates and (estimate is None or not isinstance(work, list) or not work):
+        if estimate_required and (estimate is None or not isinstance(work, list) or not work):
             raise PlanValidationError(
                 f"Task '{task['title']}' needs an estimated effort and daily work allocations."
             )
         if estimate is None:
             continue
         if not isinstance(work, list) or not work:
-            if require_estimates:
+            if estimate_required:
                 raise PlanValidationError(f"Task '{task['title']}' has no scheduled work days.")
             continue
         allocated = 0
