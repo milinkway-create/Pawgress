@@ -18,6 +18,7 @@ import streamlit as st
 from .agent import AgentError, ask_project_agent
 from .agent import OllamaClient as AgentClient
 from .db import DEFAULT_DB_PATH
+from .focus_ui import FocusUIHooks, render_focus_history, render_focus_panel
 from .model_client import DEFAULT_HOST, ModelError
 from .planner import (
     MILESTONE_LEVELS,
@@ -27,6 +28,7 @@ from .planner import (
     propose_replan,
     validate_plan,
 )
+from .task_ui import TaskUIHooks, render_execution_tasks
 from .ui_backend import PET_SHOP, Workspace, random_pet_name
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -710,20 +712,6 @@ def manage_project(snapshot: dict, *, expanded=False) -> None:
                 display_error(error)
 
 
-@st.fragment(run_every=1)
-def live_focus_clock(project_id):
-    active = workspace().active_focus()
-    if active and active["project_id"] == project_id:
-        elapsed = workspace().focus_elapsed(active)
-        remaining = max(0, preferences()["focus_minutes"] * 60 - int(elapsed))
-        st.metric("Remaining focus time", duration(remaining))
-        st.caption(
-            f"{duration(elapsed)} active time · {'Paused' if active.get('paused') else 'Running'}"
-        )
-        if remaining == 0:
-            st.info("Target reached. End the session to save; active time continues until then.")
-
-
 def toggle_focus(project_id):
     active = workspace().active_focus()
     if active and active["project_id"] == project_id:
@@ -811,70 +799,6 @@ def save_focus_result(project_id):
     st.session_state.pop("focus_result_error", None)
 
 
-@st.fragment
-def focus_panel(project_id: int) -> None:
-    ws = workspace()
-    snapshot = ws.snapshot(project_id)
-    active = ws.active_focus()
-    st.subheader("Time to focus")
-    if active:
-        if active["project_id"] != project_id:
-            st.info(
-                "A session is running in another project. Return there before starting another."
-            )
-            return
-        task = next(t for t in snapshot["tasks"] if t["id"] == active["task_id"])
-        st.write(f"**{task['title']}**")
-        pause = "Resume focus" if active.get("paused") else "Pause focus"
-        controls = st.columns([1, 1, 3])
-        controls[0].button(pause, on_click=toggle_focus, args=(project_id,))
-        controls[1].button(
-            "End session",
-            disabled=ws.focus_elapsed(active) < 1,
-            on_click=end_focus,
-            args=(project_id,),
-        )
-    else:
-        finished = st.session_state.get("finished_focus")
-        if error := st.session_state.pop("focus_start_error", None):
-            st.error(error)
-        if finished and finished["project_id"] == project_id:
-            st.success(
-                f"Saved {duration(finished['seconds'])} of focused time. Pauses are excluded."
-            )
-            if error := st.session_state.pop("focus_result_error", None):
-                st.error(error)
-            st.radio(
-                "After this session",
-                ["Leave unchanged", "In Progress", "Completed"],
-                key="focus_finish_choice",
-            )
-            st.button("Save session choice", on_click=save_focus_result, args=(project_id,))
-        tasks = [t for t in snapshot["tasks"] if t["status"] != "done" and not t.get("skipped")]
-        if tasks:
-            lookup = {t["id"]: t for t in tasks}
-            task_key = f"focus_task_{project_id}"
-            if st.session_state.get(task_key) not in lookup:
-                st.session_state[task_key] = tasks[0]["id"]
-            st.selectbox(
-                "Task to focus on",
-                list(lookup),
-                format_func=lambda i: lookup[i]["title"],
-                key=task_key,
-            )
-            st.caption(
-                f"Target: {preferences()['focus_minutes']} minutes. Ending focus never automatically completes a task."
-            )
-            st.button(
-                "Start focus session",
-                type="primary",
-                on_click=start_focus,
-                args=(project_id,),
-            )
-        else:
-            st.info("No unfinished tasks. Review completion below.")
-
-
 def saved_timeline(snapshot: dict, assessment: dict) -> None:
     with st.container(key="timeline_panel"):
         eyebrow("THE PATH AHEAD")
@@ -898,28 +822,6 @@ def saved_timeline(snapshot: dict, assessment: dict) -> None:
                 for task in tasks:
                     st.write(f"{STATUS_LABELS[task['status']]} · {task['title']}")
                     st.caption(pretty_day(task["due_date"]))
-
-
-def focus_history(snapshot: dict) -> None:
-    with st.expander(f"Saved focus sessions · {len(snapshot['focus_sessions'])}"):
-        tasks = {t["id"]: t["title"] for t in snapshot["tasks"] + snapshot.get("deleted_tasks", [])}
-        if not snapshot["focus_sessions"]:
-            st.caption("Your next focused moment can start with one small task.")
-        else:
-            st.dataframe(
-                [
-                    {
-                        "Task": tasks.get(s["task_id"], "Task"),
-                        "Focus time": duration(s["duration_seconds"]),
-                        "Ended": datetime.fromisoformat(s["ended_at"])
-                        .astimezone(ZoneInfo(preferences()["timezone"]))
-                        .strftime("%b %d, %H:%M"),
-                    }
-                    for s in reversed(snapshot["focus_sessions"])
-                ],
-                hide_index=True,
-                width="stretch",
-            )
 
 
 def settings_page() -> None:
@@ -1288,13 +1190,12 @@ def overview_page(snapshot, assessment):
     if not shown:
         st.caption("No task updates recorded yet.")
     saved_timeline(snapshot, assessment)
-    focus_history(snapshot)
+    render_focus_history(snapshot, FOCUS_UI)
     st.caption("Overview is read-only. Make changes in Timeline & Focus or Project Settings.")
 
 
-def save_task_status(project_id, task_id):
+def apply_task_status(project_id, task_id, status):
     try:
-        status = st.session_state[f"task_status_{project_id}_{task_id}"]
         was_complete = workspace().completion_summary(project_id)["complete"]
         before = workspace().companion(project_id)
         workspace().update_task(project_id, task_id, status)
@@ -1310,8 +1211,27 @@ def save_task_status(project_id, task_id):
                 if milestone
                 else f"{pet['name']} celebrates your completed task and earns a treat!",
             }
+        st.session_state[f"task_status_{project_id}_{task_id}"] = status
+        st.session_state[f"task_done_{project_id}_{task_id}"] = status == "done"
+        return True
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.task_update_error = str(error)
+        return False
+
+
+def save_task_status(project_id, task_id):
+    status = st.session_state[f"task_status_{project_id}_{task_id}"]
+    apply_task_status(project_id, task_id, status)
+
+
+def save_task_done(project_id, task_id):
+    key = f"task_done_{project_id}_{task_id}"
+    old_task = next(
+        task for task in workspace().snapshot(project_id)["tasks"] if task["id"] == task_id
+    )
+    status = "done" if st.session_state.get(key) else "in_progress"
+    if not apply_task_status(project_id, task_id, status):
+        st.session_state[key] = old_task["status"] == "done"
 
 
 def save_task_skipped(project_id, task_id):
@@ -1334,6 +1254,7 @@ def save_bulk_update(project_id):
             st.session_state.get(f"bulk_ids_{project_id}", []),
             status,
         )
+        clear_task_selection(project_id)
         maybe_celebrate_completion(project_id, was_complete)
         after = workspace().companion(project_id)
         if status == "done" and len(after["earned_tasks"]) > len(before["earned_tasks"]):
@@ -1353,7 +1274,7 @@ def save_bulk_update(project_id):
 def save_bulk_delete(project_id):
     try:
         workspace().delete_tasks(project_id, st.session_state.get(f"bulk_ids_{project_id}", []))
-        st.session_state[f"bulk_ids_{project_id}"] = []
+        clear_task_selection(project_id)
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.task_update_error = str(error)
 
@@ -1364,175 +1285,20 @@ def save_bulk_skip(project_id):
         workspace().set_tasks_skipped(
             project_id, st.session_state.get(f"bulk_ids_{project_id}", []), True
         )
+        clear_task_selection(project_id)
         maybe_celebrate_completion(project_id, was_complete)
-        st.session_state[f"bulk_ids_{project_id}"] = []
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.task_update_error = str(error)
 
 
-@st.fragment
-def execution_tasks(project_id):
-    ws = workspace()
-    snapshot = ws.snapshot(project_id)
-    tasks, phases = snapshot["tasks"], snapshot["milestones"]
-    names = {m["id"]: m["title"] for m in phases}
-    st.subheader("Tasks and milestones")
-    if error := st.session_state.pop("task_update_error", None):
-        st.error(error)
-    a, b = st.columns(2)
-    status = a.selectbox(
-        "Filter by status",
-        ["all", *STATUS_LABELS],
-        format_func=lambda x: "All statuses" if x == "all" else STATUS_LABELS[x],
-    )
-    milestone = b.selectbox(
-        "Filter by milestone",
-        [None, *names],
-        format_func=lambda x: "All milestones" if x is None else names[x],
-    )
-    due_filter = a.selectbox("Filter by deadline", ["Any date", "Today", "Next 7 days", "Overdue"])
-    order = b.selectbox("Sort tasks", ["Deadline", "Priority", "Completion status"])
-    today = local_today()
-    show_unnecessary = st.checkbox("Show unnecessary tasks", key=f"show_skipped_{project_id}")
-
-    def visible(t):
-        days = (date.fromisoformat(t["due_date"]) - today).days
-        return (
-            (status == "all" or t["status"] == status)
-            and (show_unnecessary or not t.get("skipped"))
-            and (milestone is None or t["milestone_id"] == milestone)
-            and (
-                due_filter == "Any date"
-                or (due_filter == "Today" and days == 0)
-                or (due_filter == "Next 7 days" and 0 <= days <= 7)
-                or (due_filter == "Overdue" and days < 0 and t["status"] != "done")
-            )
-        )
-
-    filtered = [t for t in tasks if visible(t)]
-    priority_rank = {"high": 0, "normal": 1, "low": 2}
-    status_rank = {"blocked": 0, "in_progress": 1, "not_started": 2, "done": 3}
-    filtered.sort(
-        key=lambda t: (
-            priority_rank[snapshot["priorities"].get(str(t["id"]), "normal")]
-            if order == "Priority"
-            else status_rank[t["status"]]
-            if order == "Completion status"
-            else t["due_date"],
-            t["due_date"],
-            t["id"],
-        )
-    )
-    if not filtered:
-        st.info("No tasks match these filters.")
-    for task in filtered:
-        summary = (
-            f"{task['title']}  ·  {pretty_day(task['due_date'])}  ·  "
-            f"{STATUS_LABELS[task['status']]}" + ("  ·  Unnecessary" if task.get("skipped") else "")
-        )
-        with st.expander(summary, expanded=False):
-            deps = [
-                next((other["title"] for other in tasks if other["id"] == dep), f"task {dep}")
-                for dep in task.get("depends_on", [])
-            ]
-            st.caption(
-                f"{names[task['milestone_id']]} · Due {pretty_day(task['due_date'])} · "
-                f"Priority: {snapshot['priorities'].get(str(task['id']), 'normal')}"
-                + (" · Prerequisites: " + ", ".join(deps) if deps else "")
-            )
-            with st.form(f"task_form_{task['id']}"):
-                left, right = st.columns([3, 1], vertical_alignment="bottom")
-                left.selectbox(
-                    "Status",
-                    list(STATUS_LABELS),
-                    index=list(STATUS_LABELS).index(task["status"]),
-                    format_func=STATUS_LABELS.get,
-                    key=f"task_status_{project_id}_{task['id']}",
-                )
-                right.form_submit_button(
-                    "Save status",
-                    key=f"update_{task['id']}",
-                    on_click=save_task_status,
-                    args=(project_id, task["id"]),
-                    width="stretch",
-                )
-            st.checkbox(
-                "Mark unnecessary (excluded from progress)",
-                value=bool(task.get("skipped")),
-                key=f"task_skipped_{project_id}_{task['id']}",
-                on_change=save_task_skipped,
-                args=(project_id, task["id"]),
-            )
-    lookup = {t["id"]: t for t in filtered}
-    ids = st.multiselect(
-        "Select tasks for bulk update",
-        list(lookup),
-        format_func=lambda i: lookup[i]["title"],
-        key=f"bulk_ids_{project_id}",
-    )
-    new_status = st.selectbox(
-        "Bulk status",
-        list(STATUS_LABELS),
-        format_func=STATUS_LABELS.get,
-        key=f"bulk_status_{project_id}",
-    )
-    st.caption(f"{len(ids)} selected tasks will be changed. Only their saved IDs are affected.")
-    confirm = st.checkbox(
-        f"Confirm updating these {len(ids)} selected tasks.",
-        key=f"bulk_confirm_{project_id}_{','.join(map(str, sorted(ids)))}_{new_status}",
-    )
-    st.button(
-        "Apply bulk update",
-        disabled=not ids or not confirm,
-        on_click=save_bulk_update,
-        args=(project_id,),
-    )
-    delete_confirm = st.checkbox(
-        f"Confirm removing these {len(ids)} tasks from the active project. Saved task and focus history will be retained.",
-        key=f"bulk_delete_confirm_{project_id}_{','.join(map(str, sorted(ids)))}",
-    )
-    st.button(
-        "Delete selected tasks",
-        disabled=not ids or not delete_confirm,
-        on_click=save_bulk_delete,
-        args=(project_id,),
-    )
-    skip_confirm = st.checkbox(
-        f"Confirm marking these {len(ids)} selected tasks unnecessary.",
-        key=f"bulk_skip_confirm_{project_id}_{','.join(map(str, sorted(ids)))}",
-    )
-    st.button(
-        "Mark selected unnecessary",
-        disabled=not ids or not skip_confirm,
-        on_click=save_bulk_skip,
-        args=(project_id,),
-    )
-    st.caption(
-        "Skipped tasks remain saved but leave the progress denominator. Deleted tasks and their linked focus records are removed. Completed tasks count toward progress; blocked tasks remain unfinished and can block dependent tasks."
-    )
-    mid = (
-        st.selectbox("Milestone to complete", list(names), format_func=names.get) if names else None
-    )
-    count = (
-        sum(t["milestone_id"] == mid and not t.get("skipped") for t in tasks)
-        if mid is not None
-        else 0
-    )
-    confirmed = st.checkbox(
-        f"Confirm that all {count} required tasks in this milestone are complete.",
-        key=f"milestone_confirm_{project_id}_{mid}",
-    )
-    if st.button("Confirm milestone completion", disabled=not count or not confirmed):
-        try:
-            ws.complete_milestone(project_id, mid)
-            st.success("Milestone completion verified from saved task states.")
-        except ValueError as error:
-            st.error(str(error))
-    assessment = ws.assessment(project_id, as_of=local_today())
-    st.write(
-        f"**Updated progress: {assessment['percent_complete']}% · {PROGRESS_LABELS[assessment['status']]}**"
-    )
-    st.caption(assessment["reason"])
+def clear_task_selection(project_id):
+    selected = st.session_state.get(f"bulk_ids_{project_id}", [])
+    for task_id in selected:
+        st.session_state[f"bulk_select_{project_id}_{task_id}"] = False
+    for key in tuple(st.session_state):
+        if key.startswith(f"bulk_select_all_{project_id}_"):
+            st.session_state[key] = False
+    st.session_state[f"bulk_ids_{project_id}"] = []
 
 
 def house_page(project_id, read_only=False):
@@ -1621,7 +1387,11 @@ def house_page(project_id, read_only=False):
         "Toy upgrades cost 2 treat points, house upgrades cost 3, and decorations cost 1. Each can be upgraded up to three times."
     )
     a, b = st.columns(2)
-    if a.button("Give a treat", disabled=read_only or reward["treats"] < 1):
+    if a.button(
+        "Give a treat",
+        disabled=read_only or reward["treats"] < 1,
+        help="Spend one earned treat point to feed your companion.",
+    ):
         ws.feed_pet(project_id)
         st.session_state[f"pet_event_{project_id}"] = {
             "kind": "feeding",
@@ -1629,7 +1399,11 @@ def house_page(project_id, read_only=False):
             "message": f"{pet['name']} enjoys a snack!",
         }
         st.rerun()
-    if b.button("Play together", disabled=read_only or not reward["ball"]):
+    if b.button(
+        "Play together",
+        disabled=read_only or not reward["ball"],
+        help="Unlock the toy ball first, then play with your companion.",
+    ):
         st.session_state[f"pet_event_{project_id}"] = {
             "kind": "playing",
             "until": time.time() + 15,
@@ -1645,6 +1419,11 @@ def house_page(project_id, read_only=False):
             f"Upgrade {item}",
             disabled=read_only or level >= 3 or reward["treats"] < cost,
             key=f"buy_{project_id}_{item}",
+            help=(
+                f"Spend {cost} treat point(s) for the next level. Decorations appear in the pet scene."
+                if item == "decoration"
+                else f"Spend {cost} treat point(s) to raise this upgrade to level {level + 1}."
+            ),
         ):
             ws.buy_pet_item(project_id, item)
             st.rerun()
@@ -2010,6 +1789,31 @@ def sidebar(projects):
     return selected
 
 
+FOCUS_UI = FocusUIHooks(
+    workspace=workspace,
+    preferences=preferences,
+    duration=duration,
+    draw_pet=draw_pet,
+    save_focus_result=save_focus_result,
+    start_focus=start_focus,
+    toggle_focus=toggle_focus,
+    end_focus=end_focus,
+)
+TASK_UI = TaskUIHooks(
+    workspace=workspace,
+    local_today=local_today,
+    pretty_day=pretty_day,
+    status_labels=STATUS_LABELS,
+    progress_labels=PROGRESS_LABELS,
+    save_task_status=save_task_status,
+    save_task_done=save_task_done,
+    save_task_skipped=save_task_skipped,
+    save_bulk_update=save_bulk_update,
+    save_bulk_delete=save_bulk_delete,
+    save_bulk_skip=save_bulk_skip,
+)
+
+
 def main():
     st.set_page_config(
         page_title="Pawgress · Project companion", page_icon=str(LOGO_PATH), layout="wide"
@@ -2048,10 +1852,9 @@ def main():
                     if archived:
                         saved_timeline(snapshot, ws.assessment(selected, as_of=local_today()))
                     else:
-                        focus_panel(selected)
-                        live_focus_clock(selected)
-                        execution_tasks(selected)
-                    focus_history(ws.snapshot(selected))
+                        render_focus_panel(selected, FOCUS_UI)
+                        render_execution_tasks(selected, TASK_UI)
+                    render_focus_history(ws.snapshot(selected), FOCUS_UI)
                 elif nav == "Project Settings":
                     if archived:
                         st.info("Archived projects are read-only.")
