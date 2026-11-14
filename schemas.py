@@ -38,6 +38,8 @@ class Task(TypedDict):
     status: TaskStatus
     position: int
     estimated_minutes: int | None
+    duration_days: int
+    depends_on: list[int]
     completed_at: str | None
 
 
