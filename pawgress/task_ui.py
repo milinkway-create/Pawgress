@@ -91,40 +91,40 @@ def render_execution_tasks(project_id: int, hooks: TaskUIHooks) -> None:
 
     toolbar = st.columns([2.3, 1, 1.3, 1.15, 1.05, 0.95], gap="small")
     search = toolbar[0].text_input(
-        "Search task titles",
+        "Search tasks",
         placeholder="Search tasks…",
         key=f"task_search_{project_id}",
-        label_visibility="collapsed",
+        label_visibility="visible",
         help="Search task names and milestone names.",
     )
     status = toolbar[1].selectbox(
-        "Filter status",
+        "Status",
         ["all", *status_labels],
         key=f"task_status_filter_{project_id}",
         format_func=lambda value: "All statuses" if value == "all" else status_labels[value],
-        label_visibility="collapsed",
+        label_visibility="visible",
         help="Show tasks with one saved status.",
     )
     milestone = toolbar[2].selectbox(
-        "Filter milestone",
+        "Milestone",
         ["all", *names],
         key=f"task_milestone_filter_{project_id}",
         format_func=lambda value: "All milestones" if value == "all" else names[value],
-        label_visibility="collapsed",
+        label_visibility="visible",
         help="Show tasks from one milestone.",
     )
     due_filter = toolbar[3].selectbox(
-        "Filter deadline",
+        "Due date",
         ["Any date", "Today", "Next 7 days", "Overdue"],
         key=f"task_deadline_filter_{project_id}",
-        label_visibility="collapsed",
+        label_visibility="visible",
         help="Filter by due-date window.",
     )
     order = toolbar[4].selectbox(
-        "Sort tasks",
+        "Sort by",
         ["Due date", "Priority", "Status"],
         key=f"task_sort_{project_id}",
-        label_visibility="collapsed",
+        label_visibility="visible",
         help="Sort the table by due date, priority, or status.",
     )
     toolbar[5].button(
