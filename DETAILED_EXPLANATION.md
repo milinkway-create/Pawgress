@@ -47,7 +47,7 @@
 - The completion screen reports completed tasks out of required tasks alongside milestones and recorded focus duration.
 - Archived projects remain outside the active-project list and retain their saved project history, focus sessions, conversations, and pet rewards.
 - Product Python modules now live in the `pawgress/` package; the root launcher, database path, fixture path, imports, and tests were updated to match.
-- The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while decorations render inside the pet scene.
+- The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while saved home/decor upgrades add CSS-drawn room features and toy levels visibly restyle the ball.
 - The sidebar spacing, project selector, section navigation, and chat panel follow the supplied pre-PR16 layout reference.
 - Task controls were simplified to individual edit/delete actions, four status choices, task search, and sorting by due date or status; the bulk-selection interface was removed.
 - Focus controls and timer sit beside the named pet, with inline descriptions and tooltips explaining task selection, recorded duration, and status choices.
