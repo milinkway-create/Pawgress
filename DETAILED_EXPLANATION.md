@@ -17,7 +17,7 @@
 - `pawgress/schemas.py`: shared typed records and task-status definitions.
 - `pawgress/ui_backend.py`: persistence adapter for UI state, project operations, reward claims, focus lifecycle, and archive rules.
 - `pawgress/validation.py`: shared date, text, schedule, and timestamp validation.
-- `pawgress/task_ui.py`: simple searchable task list with deadline/status sorting, inline status selection, individual task editing, and confirmed deletion.
+- `pawgress/task_ui.py`: searchable task list with deadline/status sorting, status selection in the Status column, and expanded per-task edit/delete controls.
 - `assets/logo.png`: the original Pawgress mark used unchanged in the sidebar, browser tab, and assistant avatar.
 - `assets/cat_companion.webp`: generated cat artwork rendered in the same room and reward scene as the dog.
 - `assets/pet-toys-sprite.svg`: transparent cartoon plush bone, catnip fish, and paw-print yarn ball revealed as decoration levels are earned.
@@ -52,6 +52,7 @@
 - Decoration upgrades reveal a generated toy collection inside the pet room, adding distinct dog and cat toys as levels increase instead of emoji markers.
 - The sidebar spacing, project selector, section navigation, and chat panel follow the supplied pre-PR16 layout reference.
 - Task controls were simplified to individual edit/delete actions, four status choices, task search, and sorting by due date or status; the bulk-selection interface was removed.
+- Task status can now be changed directly in the row; only task detail editing and deletion are inside the expandable task section.
 - Focus controls and timer sit beside the named pet, with inline descriptions and tooltips explaining task selection, recorded duration, and status choices.
 - Task and focus presentation are separated into `task_ui.py` and `focus_ui.py`; the app module retains shared callbacks and page routing.
 - The welcome screen shows its getting-started steps as a permanent announcement beside dog and cat artwork instead of hiding instructions in a dropdown.
