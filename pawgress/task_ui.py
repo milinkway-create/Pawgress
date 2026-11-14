@@ -34,7 +34,9 @@ def render_execution_tasks(project_id: int, hooks: TaskUIHooks) -> None:
     labels = hooks.status_labels
 
     st.subheader("Tasks and milestones")
-    st.caption("Edit or delete tasks individually. Set each task's status and due date here.")
+    st.caption(
+        "Change status directly in its column. Expand a task only to edit its details or delete it."
+    )
     if error := st.session_state.pop("task_update_error", None):
         st.error(error)
 
@@ -105,16 +107,6 @@ def render_execution_tasks(project_id: int, hooks: TaskUIHooks) -> None:
                     on_click=hooks.save_task_edit,
                     args=(project_id, task_id),
                 )
-                st.selectbox(
-                    "Status",
-                    list(labels),
-                    index=list(labels).index(task["status"]),
-                    format_func=labels.get,
-                    key=f"task_status_{project_id}_{task_id}",
-                    on_change=hooks.save_task_status,
-                    args=(project_id, task_id),
-                    help="Choose To do, In progress, Blocked, or Complete.",
-                )
                 confirm = st.checkbox(
                     "Confirm delete",
                     key=f"confirm_delete_{project_id}_{task_id}",
@@ -129,7 +121,17 @@ def render_execution_tasks(project_id: int, hooks: TaskUIHooks) -> None:
                 )
         row[1].write(milestone_names[task["milestone_id"]])
         row[2].write(hooks.pretty_day(task["due_date"]))
-        row[3].write(labels[task["status"]])
+        row[3].selectbox(
+            "Status",
+            list(labels),
+            index=list(labels).index(task["status"]),
+            format_func=labels.get,
+            key=f"task_status_{project_id}_{task_id}",
+            on_change=hooks.save_task_status,
+            args=(project_id, task_id),
+            label_visibility="collapsed",
+            help="Choose To do, In progress, Blocked, or Complete.",
+        )
         st.divider()
 
     assessment = hooks.workspace().assessment(project_id, as_of=hooks.local_today())
