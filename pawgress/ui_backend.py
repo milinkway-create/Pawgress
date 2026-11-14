@@ -28,7 +28,17 @@ from .validation import calendar_day, required_text, utc_timestamp
 
 _UI_LOCK = RLock()
 SAFE_PET_NAMES = ("Mochi", "Coco", "Maple", "Pip", "Sunny", "Peanut", "Olive", "Biscuit")
-PET_SHOP = {"toy": 2, "house": 3, "decoration": 1}
+PET_SHOP = {"toy": 2, "house": 3, "decoration": 2}
+PET_MAX_LEVELS = {"toy": 3, "house": 3, "decoration": 1}
+
+
+def pet_upgrade_cost(item: str, current_level: int) -> int | None:
+    """Return the next purchase cost; toy and house upgrades get pricier by level."""
+    if item not in PET_SHOP:
+        raise ValueError("Unknown item.")
+    if current_level >= PET_MAX_LEVELS[item]:
+        return None
+    return PET_SHOP[item] + (current_level if item in {"toy", "house"} else 0)
 
 
 def random_pet_name():
@@ -780,12 +790,14 @@ class Workspace:
             reward = self._claim_rewards(db, project_id)
             key = f"project:{project_id}:upgrades"
             upgrades = self._get(db, key, {})
-            if upgrades.get(item, 0) >= 3:
+            current_level = upgrades.get(item, 0)
+            if current_level >= PET_MAX_LEVELS[item]:
                 raise ValueError("This upgrade is already at its highest level.")
-            if reward["treats"] < PET_SHOP[item]:
+            cost = pet_upgrade_cost(item, current_level)
+            if reward["treats"] < cost:
                 raise ValueError("Complete more tasks to earn enough treat points.")
-            reward["treats"] -= PET_SHOP[item]
-            upgrades[item] = upgrades.get(item, 0) + 1
+            reward["treats"] -= cost
+            upgrades[item] = current_level + 1
             self._put(db, f"project:{project_id}:companion", reward)
             self._put(db, key, upgrades)
             return upgrades
