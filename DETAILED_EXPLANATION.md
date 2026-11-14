@@ -53,11 +53,13 @@
 - Focus controls and timer sit beside the named pet, with inline descriptions and tooltips explaining task selection, recorded duration, and status choices.
 - Task and focus presentation are separated into `task_ui.py` and `focus_ui.py`; the app module retains shared callbacks and page routing.
 - The welcome screen shows its getting-started steps as a permanent announcement beside dog and cat artwork instead of hiding instructions in a dropdown.
+- Active and archived projects appear in compact two-column cards with colored project headings and distinct active/archive labels.
+- Plan generation treats the target as a final deadline, paces meaningful stages across longer windows when appropriate, and still permits scope-justified early completion without filler.
 - Generated Python/test caches and local SQLite files are excluded from Git; no saved database or project data was deleted or migrated.
 
 ## Testing outcomes
 
-- Full regression suite: **193 passed**, with **10 subtests passed**.
+- Full regression suite: **195 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
 - `ruff check .`: passed.
 - `ruff format --check .`: passed.

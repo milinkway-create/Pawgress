@@ -1112,17 +1112,22 @@ def home_page():
 
 def project_list(archived=False):
     st.title("Archived projects" if archived else "Your active projects")
+    st.caption(
+        "Archived projects are read-only." if archived else "Open a project to continue your work."
+    )
     projects = [p for p in workspace().list_projects() if p["archived"] == archived]
     if not projects:
         st.info("No projects here yet.")
-    for project in projects:
-        with st.container(border=True):
-            st.write(f"**{project['display_name']}**")
-            st.caption(
-                f"Deadline: {project['deadline']} · {'Read-only archive' if archived else 'Active'}"
-            )
-            if st.button("Open", key=f"open_{project['id']}"):
-                go_project(project["id"])
+        return
+    columns = st.columns(2, gap="medium")
+    for index, project in enumerate(projects):
+        with columns[index % len(columns)]:
+            with st.container(key=f"project_card_{project['id']}"):
+                st.subheader(project["display_name"])
+                eyebrow("READ-ONLY ARCHIVE" if archived else "ACTIVE PROJECT")
+                st.caption(f"Final deadline · {project['deadline']}")
+                if st.button("Open", key=f"open_{project['id']}", width="stretch"):
+                    go_project(project["id"])
 
 
 def overview_page(snapshot, assessment):

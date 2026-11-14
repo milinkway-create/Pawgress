@@ -43,6 +43,21 @@ def test_welcome_board_shows_instructions_and_both_companion_images(empty_worksp
     assert not app.exception
 
 
+def test_active_projects_use_compact_cards_and_open_the_correct_project(empty_workspace):
+    first = create_project(empty_workspace)
+    second = create_project(empty_workspace, "cat", "Olive")
+    empty_workspace.update_project(second, title="Winter campaign")
+    app = run_app(False)
+
+    button(app, "Open active projects").click().run()
+
+    assert not app.exception
+    assert {item.value for item in app.subheader} >= {"Campaign", "Winter campaign"}
+    assert app.button(key=f"open_{first}").label == "Open"
+    assert app.button(key=f"open_{second}").label == "Open"
+    assert any("Open a project to continue your work." in item.value for item in app.caption)
+
+
 def test_new_project_date_controls_keep_selected_calendar_days(empty_workspace):
     from datetime import date, timedelta
 
