@@ -5,7 +5,7 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
-from ui_backend import Workspace
+from pawgress.ui_backend import Workspace
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
 
