@@ -130,6 +130,8 @@ class PawgressDB:
                 estimated_minutes INTEGER CHECK (estimated_minutes IS NULL OR estimated_minutes > 0),
                 duration_days INTEGER NOT NULL DEFAULT 1 CHECK (duration_days > 0),
                 dependencies TEXT NOT NULL DEFAULT '[]',
+                estimated_cost REAL CHECK (estimated_cost IS NULL OR estimated_cost >= 0),
+                daily_work TEXT NOT NULL DEFAULT '[]',
                 completed_at TEXT
             )""",
             """CREATE TABLE IF NOT EXISTS focus_sessions (
@@ -152,7 +154,7 @@ class PawgressDB:
             for table, additions in {
                 "projects": ("start_date",),
                 "milestones": ("start_date", "rationale"),
-                "tasks": ("duration_days", "dependencies"),
+                "tasks": ("duration_days", "dependencies", "estimated_cost", "daily_work"),
             }.items():
                 columns = {
                     row["name"] for row in self.connection.execute(f"PRAGMA table_info({table})")
@@ -164,6 +166,10 @@ class PawgressDB:
                             if column == "duration_days"
                             else "TEXT NOT NULL DEFAULT '[]'"
                             if column == "dependencies"
+                            else "REAL CHECK (estimated_cost IS NULL OR estimated_cost >= 0)"
+                            if column == "estimated_cost"
+                            else "TEXT NOT NULL DEFAULT '[]'"
+                            if column == "daily_work"
                             else "TEXT"
                         )
                         self.connection.execute(
@@ -280,8 +286,8 @@ class PawgressDB:
             for task_position, task in enumerate(milestone["tasks"]):
                 cursor = self.connection.execute(
                     """INSERT INTO tasks
-                    (project_id, milestone_id, title, due_date, status, position, estimated_minutes, duration_days, dependencies, completed_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?)""",
+                    (project_id, milestone_id, title, due_date, status, position, estimated_minutes, duration_days, dependencies, estimated_cost, daily_work, completed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)""",
                     (
                         project_id,
                         milestone_id,
@@ -291,6 +297,8 @@ class PawgressDB:
                         task_position,
                         task.get("estimated_minutes"),
                         task.get("duration_days", 1),
+                        task.get("estimated_cost"),
+                        json.dumps(task.get("daily_work", [])),
                         None,
                     ),
                 )
@@ -433,6 +441,7 @@ class PawgressDB:
         tasks = [dict(row) for row in rows]
         for task in tasks:
             task["depends_on"] = json.loads(task.pop("dependencies", "[]"))
+            task["daily_work"] = json.loads(task.get("daily_work") or "[]")
         return tasks
 
     def get_task(self, project_id: int, task_id: int) -> Task | None:
