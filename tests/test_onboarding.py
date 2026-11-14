@@ -54,6 +54,8 @@ def test_example_still_requires_review_and_saves_project_pet(empty_workspace):
 
 def test_archive_ui_preserves_summary_and_disables_edits(empty_workspace):
     pid = create_project(empty_workspace, "cat", "Coco")
+    tasks = empty_workspace.snapshot(pid)["tasks"]
+    empty_workspace.update_tasks(pid, [task["id"] for task in tasks], "done")
     empty_workspace.complete_milestone(pid, empty_workspace.snapshot(pid)["milestones"][0]["id"])
     app = run_app()
     button(app, "View completion summary").click().run()
