@@ -199,11 +199,13 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
   radial-gradient(circle at 51% 5%,#ffe7a7 0 3px,transparent 4px),
   radial-gradient(circle at 73% 9%,#fff1bd 0 3px,transparent 4px),
   radial-gradient(circle at 94% 19%,#ffe7a7 0 3px,transparent 4px);filter:drop-shadow(0 0 4px #ffd879);}
-.pg-decor-garland {z-index:1;left:31%;top:19%;width:37%;height:9%;border-top:2px solid #88a987;
-  border-radius:50%;background:radial-gradient(ellipse at 10% 30%,#d88c80 0 4px,transparent 5px),
-  radial-gradient(ellipse at 35% 55%,#e5bd72 0 4px,transparent 5px),
-  radial-gradient(ellipse at 63% 55%,#d88c80 0 4px,transparent 5px),
-  radial-gradient(ellipse at 90% 30%,#e5bd72 0 4px,transparent 5px);}
+.pg-decor-toys {z-index:3;left:4%;bottom:2%;width:39%;height:22%;display:flex;
+  align-items:flex-end;justify-content:space-evenly;gap:.15rem;filter:drop-shadow(0 2px 3px #54677c30);}
+.pg-pet-toy {display:block;flex:1 1 0;height:100%;background-image:var(--pet-toy-sprite);
+  background-repeat:no-repeat;background-size:300% 100%;}
+.pg-pet-toy-bone {background-position:0 50%;}
+.pg-pet-toy-fish {background-position:50% 50%;}
+.pg-pet-toy-yarn {background-position:100% 50%;}
 .pg-decor-frame {z-index:1;right:8%;top:28%;width:12%;height:23%;border:4px solid #bb8b60;
   border-radius:3px;background:linear-gradient(145deg,#f4dfc2 0 42%,#c6d8e5 43% 100%);
   box-shadow:0 3px 8px #34495e30,inset 0 0 0 3px #fff9;}
