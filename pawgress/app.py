@@ -29,7 +29,7 @@ from .planner import (
     validate_plan,
 )
 from .task_ui import TaskUIHooks, render_execution_tasks
-from .ui_backend import PET_SHOP, Workspace, random_pet_name
+from .ui_backend import PET_MAX_LEVELS, PET_SHOP, Workspace, pet_upgrade_cost, random_pet_name
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGO_PATH = ROOT / "assets" / "logo.png"
@@ -150,33 +150,21 @@ def draw_pet(
         pet_image = f'<img class="pg-companion pg-cat {"building" if state == "focusing" and moving else ""}" src="{asset("cat_companion.png")}" alt="{name}, {state_alt}">'
     else:
         pet_image = f'<img class="pg-companion pg-dog {"building" if state == "focusing" and moving else ""}" src="{asset(dog_pose + ".png")}" alt="{name}, {state_alt}">'
-    house_level = min(3, max(0, int(upgrades.get("house", 0))))
     toy_level = min(3, max(0, int(upgrades.get("toy", 0))))
     decoration_level = min(3, max(0, int(upgrades.get("decoration", 0))))
     room_features = ""
-    if not outside:
-        if house_level >= 1:
-            room_features += '<div class="pg-room-feature pg-house-rug" role="img" aria-label="Cozy upgraded rug"></div>'
-        if house_level >= 2:
-            room_features += '<div class="pg-room-feature pg-house-shelf" role="img" aria-label="Wall shelf upgrade"></div>'
-        if house_level >= 3:
-            room_features += '<div class="pg-room-feature pg-house-lights" role="img" aria-label="Warm house lights upgrade"></div>'
-        if decoration_level >= 1:
-            toy_names = ("plush bone", "catnip fish", "paw-print yarn ball")
-            toy_slots = ("bone", "fish", "yarn")
-            toys = "".join(
-                f'<span class="pg-pet-toy pg-pet-toy-{toy_slots[index]}" role="img" aria-label="Cartoon {toy_names[index]}"></span>'
-                for index in range(decoration_level)
-            )
-            room_features += (
-                f'<div class="pg-room-feature pg-decor-toys" role="group" '
-                f'aria-label="Pet toy decorations, level {decoration_level}" '
-                f"style=\"--pet-toy-sprite: url('{asset('pet-toys-sprite.svg')}')\">{toys}</div>"
-            )
-        if decoration_level >= 2:
-            room_features += '<div class="pg-room-feature pg-decor-frame" role="img" aria-label="Framed pet portrait decoration"></div>'
-        if decoration_level >= 3:
-            room_features += '<div class="pg-room-feature pg-decor-plant" role="img" aria-label="Potted plant decoration"></div>'
+    if not outside and decoration_level:
+        toy_names = ("plush bone", "catnip fish", "paw-print yarn ball")
+        toy_slots = ("bone", "fish", "yarn")
+        toys = "".join(
+            f'<span class="pg-pet-toy pg-pet-toy-{toy_slots[index]}" role="img" aria-label="Cartoon {toy_names[index]}"></span>'
+            for index in range(len(toy_names))
+        )
+        room_features = (
+            f'<div class="pg-room-feature pg-decor-toys" role="group" '
+            f'aria-label="Complete pet toy collection" '
+            f"style=\"--pet-toy-sprite: url('{asset('pet-toys-sprite.svg')}')\">{toys}</div>"
+        )
     if companion.get("ball"):
         extra = extra.replace('class="pg-ball"', f'class="pg-ball pg-toy-level-{toy_level}"')
     st.html(f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" aria-label="{name}, {state_alt}">
@@ -1328,7 +1316,7 @@ def house_page(project_id, read_only=False):
         draw_pet(state, reward, room, upgrades)
         if upgrades:
             st.caption(
-                f"Home level {upgrades.get('house', 0)} · Toy level {upgrades.get('toy', 0)} · Decorations {upgrades.get('decoration', 0)}"
+                f"Pet house level {upgrades.get('house', 0)} · Toy ball level {upgrades.get('toy', 0)} · Toy collection {'unlocked' if upgrades.get('decoration', 0) else 'locked'}"
             )
     if event.get("until", 0) > time.time():
         st.success(event["message"])
@@ -1375,7 +1363,7 @@ def house_page(project_id, read_only=False):
         st.markdown(f"**Cozy bed** · {bed_label}")
         st.progress(bed_progress)
     st.caption(
-        "Toy upgrades cost 2 treat points, house upgrades cost 3, and decorations cost 1. Each can be upgraded up to three times."
+        "Toy ball and house upgrades improve the same item and cost more at each level. The toy collection is a one-time purchase that unlocks all three room toys together."
     )
     a, b = st.columns(2)
     if a.button(
@@ -1404,16 +1392,28 @@ def house_page(project_id, read_only=False):
     upgrades = ws.pet_upgrades(project_id)
     st.subheader("Make this home yours")
     for item, cost in PET_SHOP.items():
-        level = upgrades.get(item, 0)
-        st.write(f"{item.title()} · level {level}/3 · next upgrade: {cost} treat points")
+        level = min(upgrades.get(item, 0), PET_MAX_LEVELS[item])
+        next_cost = pet_upgrade_cost(item, level)
+        labels = {"toy": "Toy ball", "house": "Pet house", "decoration": "Toy collection"}
+        max_level = PET_MAX_LEVELS[item]
+        if next_cost is None:
+            st.write(
+                f"{labels[item]} · Unlocked"
+                if item == "decoration"
+                else f"{labels[item]} · level {level}/{max_level} · Max level"
+            )
+        else:
+            st.write(
+                f"{labels[item]} · level {level}/{max_level} · next purchase: {next_cost} treat points"
+            )
         if st.button(
-            f"Upgrade {item}",
-            disabled=read_only or level >= 3 or reward["treats"] < cost,
+            "Unlock toy collection" if item == "decoration" else f"Upgrade {labels[item].lower()}",
+            disabled=read_only or next_cost is None or reward["treats"] < next_cost,
             key=f"buy_{project_id}_{item}",
             help=(
-                f"Spend {cost} treat point(s) for the next level. Decorations appear in the pet scene."
+                "Spend 2 treat points once to add the complete plush bone, catnip fish, and yarn-ball set to the room."
                 if item == "decoration"
-                else f"Spend {cost} treat point(s) to raise this upgrade to level {level + 1}."
+                else f"Spend {next_cost} treat point(s) to improve the existing {labels[item].lower()} to level {level + 1}/{max_level}. Each next level costs more."
             ),
         ):
             ws.buy_pet_item(project_id, item)
