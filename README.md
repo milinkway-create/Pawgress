@@ -20,6 +20,7 @@ pawgress/               Application, planning, storage, progress, agent, and val
 assets/                 Pet artwork and application styles
 data/fixtures/           Synthetic test and schedule fixtures
 tests/                  Unit, integration, and Streamlit workflow tests
+evaluation/             Deterministic and optional live plan/agent evaluations
 README.md               Project overview and usage
 DETAILED_EXPLANATION.md  Python module responsibilities, changes, tests, and known issues
 requirements.txt        Runtime dependencies
@@ -54,6 +55,7 @@ Pawgress uses a local Ollama model for AI planning and chat. Install and start O
 
 ```bash
 python -m pytest -q
-ruff check app.py pawgress tests
-ruff format --check app.py pawgress tests
+ruff check app.py pawgress tests evaluation
+ruff format --check app.py pawgress tests evaluation
+python -m compileall -q app.py pawgress evaluation
 ```
