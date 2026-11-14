@@ -7,9 +7,9 @@ from datetime import date, timedelta
 
 import pytest
 
-from planner import PlanValidationError, generate_plan, validate_plan
+from pawgress.planner import PlanValidationError, generate_plan, validate_plan
+from pawgress.ui_backend import Workspace
 from tests.helpers import button, run_app
-from ui_backend import Workspace
 
 
 def allocated_plan(lengths, start):
@@ -155,7 +155,7 @@ def test_existing_database_is_upgraded_without_fabricating_legacy_ranges(tmp_pat
 
 
 def test_ui_reviews_and_saves_the_user_period_and_model_chosen_ranges(tmp_path, monkeypatch):
-    import planner
+    from pawgress import app as pawgress_app
 
     path = tmp_path / "adaptive.sqlite3"
     monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
@@ -170,7 +170,7 @@ def test_ui_reviews_and_saves_the_user_period_and_model_chosen_ranges(tmp_path, 
         assert due == deadline.isoformat()
         return validate_plan(raw, due, start_date=kwargs["start_date"], require_schedule=True)
 
-    monkeypatch.setattr(planner, "generate_plan", model_plan)
+    monkeypatch.setattr(pawgress_app, "generate_plan", model_plan)
     app = run_app()
     button(app, "New project").click().run()
     app.text_area(key="goal_text").set_value("Build a project with dependent workstreams.")
@@ -269,7 +269,7 @@ def test_compact_invalid_days_are_rejected_not_clamped(day):
     ],
 )
 def test_selected_detail_controls_count_bounds_and_output_room(level, count, lower, upper, tokens):
-    from planner import PLAN_SCHEMA
+    from pawgress.planner import PLAN_SCHEMA
 
     raw = allocated_plan([1] * count, date(2030, 1, 1))
     model = ModelOutputs(raw)
@@ -315,7 +315,7 @@ def test_unknown_detail_rejected_before_model_call():
 
 
 def test_detail_selection_reaches_model_and_survives_approval_and_restart(tmp_path, monkeypatch):
-    import planner
+    from pawgress import app as pawgress_app
 
     path = tmp_path / "detail.sqlite3"
     monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
@@ -326,13 +326,23 @@ def test_detail_selection_reaches_model_and_survives_approval_and_restart(tmp_pa
         assert kwargs["milestone_detail"] == "medium"
         return validate_plan(raw, due, start_date=kwargs["start_date"], require_schedule=True)
 
-    monkeypatch.setattr(planner, "generate_plan", model_plan)
+    monkeypatch.setattr(pawgress_app, "generate_plan", model_plan)
     app = run_app()
     button(app, "New project").click().run()
     app.text_area(key="goal_text").set_value("Prepare a campaign with distinct deliverables.")
     app.selectbox(key="goal_milestone_detail").select("medium")
     app.date_input(key="goal_start").set_value(start)
+    selected_start = app.date_input(key="goal_start").value
+    if isinstance(selected_start, tuple):
+        assert len(selected_start) == 1
+        selected_start = selected_start[0]
+    assert selected_start == start
     app.date_input(key="goal_deadline").set_value(start + timedelta(days=12))
+    selected_deadline = app.date_input(key="goal_deadline").value
+    if isinstance(selected_deadline, tuple):
+        assert len(selected_deadline) == 1
+        selected_deadline = selected_deadline[0]
+    assert selected_deadline == start + timedelta(days=12)
     button(app, "Generate plan").click().run()
     assert not app.exception
     assert app.session_state.draft["milestone_detail"] == "medium"
