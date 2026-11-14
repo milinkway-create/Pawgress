@@ -7,6 +7,7 @@
 - `app.py` (repository root): minimal Streamlit launcher that invokes `pawgress.app.main`.
 - `pawgress/__init__.py`: identifies the application package and describes its responsibility.
 - `pawgress/app.py`: Streamlit screens and callbacks for onboarding, plan review, projects, tasks, focus sessions, chat, pet house, completion, and archiving.
+- `pawgress/focus_ui.py`: task-linked focus controls, live timer, saved-session history, and the companion panel beside the timer.
 - `pawgress/agent.py`: read-only project assistant, schedule context handling, and grounded response generation.
 - `pawgress/db.py`: SQLite schema, project/task/milestone persistence, focus-session records, and database operations.
 - `pawgress/model_client.py`: local Ollama HTTP client, connection configuration, and model errors.
@@ -16,6 +17,7 @@
 - `pawgress/schemas.py`: shared typed records and task-status definitions.
 - `pawgress/ui_backend.py`: persistence adapter for UI state, project operations, reward claims, focus lifecycle, and archive rules.
 - `pawgress/validation.py`: shared date, text, schedule, and timestamp validation.
+- `pawgress/task_ui.py`: row-based task table, search/filter/sort toolbar, row selection, Done checkboxes, and confirmed bulk actions.
 - `assets/logo.png`: the original Pawgress mark used unchanged in the sidebar, browser tab, and assistant avatar.
 - `assets/cat_companion.webp`: generated cat artwork rendered in the same room and reward scene as the dog.
 
@@ -47,16 +49,19 @@
 - Product Python modules now live in the `pawgress/` package; the root launcher, database path, fixture path, imports, and tests were updated to match.
 - The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while decorations render inside the pet scene.
 - The sidebar spacing, project selector, section navigation, and chat panel follow the supplied pre-PR16 layout reference.
+- Task controls now use a spreadsheet-style row layout with task search, status/milestone/date filters, sorting, row selection, and quick Done checkboxes; destructive bulk operations still require confirmation.
+- Focus controls and timer sit beside the named pet, with inline descriptions and tooltips explaining task selection, recorded duration, and status choices.
+- Task and focus presentation are separated into `task_ui.py` and `focus_ui.py`; the app module retains shared callbacks and page routing.
 - Generated Python/test caches and local SQLite files are excluded from Git; no saved database or project data was deleted or migrated.
 
 ## Testing outcomes
 
-- Full regression suite: **190 passed**, with **10 subtests passed**.
+- Full regression suite: **192 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
 - `ruff check .`: passed.
 - `ruff format --check .`: passed.
 - `python -m compileall -q app.py pawgress evaluation`: passed.
-- `assets/logo.png` matches the existing GitHub blob byte-for-byte; the cat-scene test verifies reactions, reward overlays, and in-panel decorations.
+- `assets/logo.png` matches the existing GitHub blob byte-for-byte; UI tests verify cat reactions/decorations, task row selection and completion, and the pet beside an active focus session.
 
 ## Remaining known issues
 
