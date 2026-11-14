@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from agent import AgentError, ask_project_agent
-from model_client import OllamaClient
-from public_reply import decode_answer, public_text
+from pawgress.agent import AgentError, ask_project_agent
+from pawgress.model_client import OllamaClient
+from pawgress.public_reply import decode_answer, public_text
 from tests.helpers import run_app
 from tests.test_chat_and_project_controls import saved_workspace as saved_workspace
 from tests.test_model_client import endpoint

@@ -7,8 +7,8 @@ from threading import Thread
 
 import pytest
 
-from agent import ask_project_agent
-from model_client import ModelError, OllamaClient, normalize_host
+from pawgress.agent import ask_project_agent
+from pawgress.model_client import ModelError, OllamaClient, normalize_host
 
 
 @contextmanager

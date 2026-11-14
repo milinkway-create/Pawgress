@@ -11,17 +11,18 @@ import json
 import os
 import re
 import time
+from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from model_client import DEFAULT_MODEL, OllamaClient
-from model_client import ModelError as AgentError
-from public_reply import ANSWER_SCHEMA, decode_answer, public_text
-from schemas import TASK_STATUSES
-from validation import calendar_day
+from .model_client import DEFAULT_MODEL, OllamaClient
+from .model_client import ModelError as AgentError
+from .public_reply import ANSWER_SCHEMA, decode_answer, public_text
+from .schemas import TASK_STATUSES
+from .validation import calendar_day
 
-FIXTURE_PATH = Path(__file__).parent / "data" / "fixtures" / "schedules.json"
+FIXTURE_PATH = Path(__file__).resolve().parent.parent / "data" / "fixtures" / "schedules.json"
 STATUSES = {"on_track", "at_risk", "behind"}
 
 
@@ -59,6 +60,18 @@ def _validate_snapshot(snapshot, project_id):
     calendar_day(snapshot["deadline"], "deadline")
     if not isinstance(snapshot.get("tasks"), list):
         raise ValueError("Tasks must be a list.")
+    if "milestones" in snapshot:
+        if not isinstance(snapshot["milestones"], list):
+            raise ValueError("Milestones must be a list.")
+        for milestone in snapshot["milestones"]:
+            if not isinstance(milestone, dict):
+                raise ValueError("Milestone must be an object.")
+            for field in ("id", "title", "due_date"):
+                if field not in milestone:
+                    raise ValueError(f"Missing milestone field: {field}.")
+            calendar_day(milestone["due_date"], "milestone due_date")
+            if milestone.get("start_date"):
+                calendar_day(milestone["start_date"], "milestone start_date")
     seen_ids = set()
     for task in snapshot["tasks"]:
         if not isinstance(task, dict):
@@ -72,6 +85,7 @@ def _validate_snapshot(snapshot, project_id):
         calendar_day(task["due_date"], "task due_date")
         if task["status"] not in TASK_STATUSES:
             raise ValueError("Invalid task status.")
+    task_titles = {task["task_id"]: task["title"] for task in snapshot["tasks"]}
     # Copy only the agreed contract fields, not arbitrary extra database columns.
     result = {
         key: snapshot[key]
@@ -94,22 +108,85 @@ def _validate_snapshot(snapshot, project_id):
         if not isinstance(sessions, list):
             raise ValueError("Focus sessions must be a list.")
         task_ids = {int(t["task_id"]) for t in snapshot["tasks"]}
+        normalized_sessions = []
+        focus_by_task = {
+            str(task["task_id"]): {
+                "task_id": str(task["task_id"]),
+                "task_title": task["title"],
+                "session_count": 0,
+                "recorded_focus_seconds": 0,
+            }
+            for task in snapshot["tasks"]
+        }
         for session in sessions:
             if (
-                int(session["task_id"]) not in task_ids
-                or not isinstance(session["duration_seconds"], int)
+                not isinstance(session, dict)
+                or isinstance(session.get("duration_seconds"), bool)
+                or not isinstance(session.get("duration_seconds"), int)
                 or session["duration_seconds"] < 0
             ):
                 raise ValueError("Invalid focus record.")
-        result["focus_sessions"] = sessions
-        result["recorded_focus_seconds"] = sum(s["duration_seconds"] for s in sessions)
-    for field in ("milestones", "pet", "archived"):
-        if field in snapshot:
-            result[field] = snapshot[field]
+            try:
+                task_id = int(session["task_id"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("Invalid focus record.") from exc
+            if task_id not in task_ids:
+                raise ValueError("Invalid focus record.")
+            task_key = str(task_id)
+            record = {
+                "task_id": task_key,
+                "task_title": task_titles[task_key],
+                "duration_seconds": session["duration_seconds"],
+            }
+            for field in ("id", "started_at", "ended_at"):
+                if field in session:
+                    record[{"id": "session_id"}.get(field, field)] = session[field]
+            normalized_sessions.append(record)
+            focus_by_task[task_key]["session_count"] += 1
+            focus_by_task[task_key]["recorded_focus_seconds"] += session["duration_seconds"]
+        total_seconds = sum(s["duration_seconds"] for s in normalized_sessions)
+        result["focus_data_available"] = True
+        result["focus_sessions"] = normalized_sessions
+        result["focus_session_count"] = len(normalized_sessions)
+        result["recorded_focus_seconds"] = total_seconds
+        result["focus_by_task"] = list(focus_by_task.values())
+    else:
+        result["focus_data_available"] = False
     result["tasks"] = [
-        {key: task[key] for key in ("task_id", "title", "due_date", "status")}
+        {
+            **{key: task[key] for key in ("task_id", "title", "due_date", "status")},
+            **({"milestone_id": str(task["milestone_id"])} if "milestone_id" in task else {}),
+        }
         for task in snapshot["tasks"]
     ]
+    if "milestones" in snapshot:
+        milestones = []
+        for milestone in snapshot["milestones"]:
+            if not isinstance(milestone, dict):
+                raise ValueError("Milestone must be an object.")
+            item = copy.deepcopy(milestone)
+            owned = [
+                task
+                for task in result["tasks"]
+                if str(task.get("milestone_id")) == str(milestone.get("id"))
+            ]
+            item["task_count"] = len(owned)
+            item["completed_task_count"] = sum(task["status"] == "done" for task in owned)
+            if not owned:
+                item["derived_task_state"] = "unknown"
+            elif all(task["status"] == "done" for task in owned):
+                item["derived_task_state"] = "complete"
+            elif any(task["status"] in {"in_progress", "done"} for task in owned):
+                item["derived_task_state"] = "in_progress"
+            elif any(task["status"] == "blocked" for task in owned):
+                item["derived_task_state"] = "blocked"
+            else:
+                item["derived_task_state"] = "not_started"
+            milestones.append(item)
+        result["milestones"] = milestones
+    for field in ("pet", "archived"):
+        if field in snapshot:
+            result[field] = snapshot[field]
     result["total_tasks"] = len(result["tasks"])
     result["completed_tasks"] = sum(t["status"] == "done" for t in result["tasks"])
     pending = [task for task in result["tasks"] if task["status"] != "done"]
@@ -213,17 +290,25 @@ REPLY STYLE:
   answer the requested fact first. Include every task when the user asks for a list.
 
 FOCUS AND DATE FACTS:
-Use only focus_sessions for recorded time; add duration_seconds for the requested task.
-A focus target is not elapsed time. If no matching sessions exist, explicitly say:
-"There are no recorded sessions; actual time spent is unknown." Do not infer zero actual work.
-Use as_of as today's date: a later date is not overdue. Identify affected saved task dates
-when asked about availability. Offer suggestions without claiming to save them.
+Use focus_sessions, focus_session_count, focus_by_task, and recorded_focus_seconds for
+actual saved focus records. Answer both task-specific and whole-project questions with
+record counts and summed duration_seconds. If focus_data_available is false, say the
+saved records are unavailable. If it is true and focus_session_count is zero, say:
+"There are no recorded sessions; actual time spent is unknown." Do not infer zero work.
+configured_focus_target_minutes is only a timer target, never elapsed or completed time.
+For relative dates, use derived_date_context and its as_of/timezone; do not use the model
+host's date. Identify affected saved task dates for availability questions and state any
+rescheduling only as a suggestion. Never imply that a date was saved or changed.
 Answer a named task question with that exact task's current status and date, not a generic next-step list.
 For completed/unfinished lists, include all matching tasks. History can contain wrong answers;
 do not copy an old reply to a different question.
 
 Fresh verified_context is the source of saved facts. Use its status and reason
 when relevant; never invent completion or recommend done tasks as unfinished.
+Milestone derived_task_state is calculated from its currently saved tasks, not a separately
+saved milestone status. Distinguish database facts, derived counts/date descriptions,
+estimates, suggestions, and unknown information. Never present an estimate or suggestion
+as saved data.
 The selected project ID and its verified_context are the only project scope. Never
 use facts from another project, even if task titles match. Match a named task by its
 exact saved title or task ID. If more than one task is an equally good match, ask
@@ -349,6 +434,74 @@ def _exact_task_matches(user_message, result):
     return matches
 
 
+def _relative_date_context(schedule, timezone_name):
+    if not isinstance(schedule, dict) or not schedule.get("as_of"):
+        return {"available": False, "application_timezone": timezone_name}
+    reference = date.fromisoformat(schedule["as_of"])
+
+    def relative_record(kind, record_id, title, due_date):
+        if not isinstance(due_date, str):
+            return None
+        due = date.fromisoformat(due_date)
+        days = (due - reference).days
+        label = (
+            "today"
+            if days == 0
+            else "tomorrow"
+            if days == 1
+            else "yesterday"
+            if days == -1
+            else f"in {days} days"
+            if days > 1
+            else f"{abs(days)} days ago"
+        )
+        return {
+            "record_type": kind,
+            "record_id": str(record_id),
+            "title": title,
+            "saved_due_date": due_date,
+            "days_from_as_of": days,
+            "relative_description": label,
+        }
+
+    records = []
+    project = relative_record(
+        "project",
+        schedule.get("project_id"),
+        schedule.get("project_name"),
+        schedule.get("deadline"),
+    )
+    if project:
+        records.append(project)
+    for kind in ("milestone", "task"):
+        records.extend(
+            record
+            for item in schedule.get(f"{kind}s", [])
+            if (
+                record := relative_record(
+                    kind,
+                    item.get("id", item.get("task_id")),
+                    item.get("title"),
+                    item.get("due_date"),
+                )
+            )
+        )
+    return {
+        "available": True,
+        "as_of": schedule["as_of"],
+        "application_timezone": timezone_name,
+        "records": records,
+    }
+
+
+_UNSAVED_MODIFICATION_CLAIM = re.compile(
+    r"\b(?:i|we)\s+(?:have\s+)?(?:moved|rescheduled|changed|updated|saved|deleted|completed)\b"
+    r"|\b(?:task|tasks|deadline|date)\s+(?:was|were|has been|have been|is now)\s+"
+    r"(?:moved|rescheduled|changed|updated|saved|deleted|completed)\b",
+    re.I,
+)
+
+
 def _context_reply(
     project_id,
     user_message,
@@ -358,6 +511,7 @@ def _context_reply(
     history,
     on_token,
     response_preference,
+    context_metadata,
 ):
     """Read fresh selected-project data directly, then generate one streamed reply."""
     started = time.monotonic()
@@ -366,6 +520,18 @@ def _context_reply(
         {"event": "context_read", "name": "check_schedule", "result": copy.deepcopy(result)}
     ]
     schedule = result.get("schedule", {}) if isinstance(result, dict) else {}
+    metadata = context_metadata if isinstance(context_metadata, dict) else {}
+    timezone_name = metadata.get("application_timezone")
+    configured_focus_target = metadata.get("configured_focus_target_minutes")
+    application_context = {}
+    if isinstance(timezone_name, str) and timezone_name.strip():
+        application_context["application_timezone"] = timezone_name
+    if (
+        isinstance(configured_focus_target, int)
+        and not isinstance(configured_focus_target, bool)
+        and configured_focus_target > 0
+    ):
+        application_context["configured_focus_target_minutes"] = configured_focus_target
     scope = {
         "selected_project_id": project_id,
         "selected_project_name": schedule.get("project_name")
@@ -374,6 +540,8 @@ def _context_reply(
         "verified_context": result,
         "conversation_context": _conversation_context(history, user_message),
         "exact_task_matches": _exact_task_matches(user_message, result),
+        "application_context": application_context,
+        "derived_date_context": _relative_date_context(schedule, timezone_name),
     }
     system_content = CHAT_PROMPT
     if response_preference:
@@ -405,6 +573,7 @@ def _context_reply(
         attempts = []
         answer = ""
         duplicate_retry = False
+        modification_claim_retry = False
         previous_turn = _last_answered_turn(history)
         previous_question = previous_turn[0] if previous_turn else None
         previous_answer = previous_turn[1] if previous_turn else None
@@ -444,6 +613,8 @@ def _context_reply(
                         + (
                             "\nYour previous answer repeated an earlier response. Answer the latest user message directly using the fresh verified_context. Do not reuse the earlier answer's wording or answer an older question."
                             if duplicate_retry
+                            else "\nYou have read-only access and made no changes. Correct your answer so it clearly says no task or deadline was changed, and offer advice only."
+                            if modification_claim_retry
                             else "\nYour previous attempt did not produce a valid final answer. Return only the final answer JSON. Answer directly in at most two short sentences. Do not include analysis or examples."
                         ),
                     },
@@ -467,6 +638,14 @@ def _context_reply(
             truncated = metrics.get("done_reason") == "length"
             try:
                 answer = decode_answer(final.get("content"))
+                if _UNSAVED_MODIFICATION_CLAIM.search(answer):
+                    if attempt == 0:
+                        modification_claim_retry = True
+                        continue
+                    raise AgentError(
+                        "unsupported_modification_claim",
+                        "I can't verify a saved change, so I won't claim the task or deadline was changed. No modification was made.",
+                    )
                 if (
                     avoid_previous_answer
                     and previous_answer
@@ -524,6 +703,7 @@ def ask_project_agent(
     fast_context=True,
     on_token=None,
     response_preference=None,
+    context_metadata=None,
 ) -> dict[str, Any]:
     """Read-only project chat with visible evidence.
 
@@ -550,6 +730,7 @@ def ask_project_agent(
             history,
             on_token,
             response_preference,
+            context_metadata,
         )
     # Prior messages are context only; fresh tool data remains authoritative.
     context = []
