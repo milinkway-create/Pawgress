@@ -186,16 +186,20 @@ def test_task_table_select_all_selects_only_visible_project_rows(workspace):
 def test_bulk_status_save_stays_within_timeline_fragment(workspace):
     pid = create_project(workspace)
     task_ids = [task["id"] for task in workspace.snapshot(pid)["tasks"]]
+    selected_ids = task_ids[:1]
     app = run_app()
     navigate(app, "Timeline & Focus")
-    for task_id in task_ids:
+    for task_id in selected_ids:
         app.checkbox(key=f"bulk_select_{pid}_{task_id}").check().run()
     app.selectbox(key=f"bulk_status_{pid}").select("done").run()
-    confirmation_key = f"bulk_confirm_{pid}_{','.join(map(str, sorted(task_ids)))}_done"
+    confirmation_key = f"bulk_confirm_{pid}_{','.join(map(str, sorted(selected_ids)))}_done"
     app.checkbox(key=confirmation_key).check().run()
     button(app, "Apply bulk update").click().run()
     assert not app.exception
-    assert all(task["status"] == "done" for task in workspace.snapshot(pid)["tasks"])
+    saved = {task["id"]: task["status"] for task in workspace.snapshot(pid)["tasks"]}
+    assert saved[task_ids[0]] == "done"
+    assert saved[task_ids[1]] != "done"
+    assert app.checkbox(key=f"task_done_{pid}_{task_ids[0]}").value
 
 
 def test_focus_pause_resume_saves_active_seconds_and_task_update_is_separate(workspace):
