@@ -6,11 +6,11 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-import planner
-from agent import ask_project_agent
-from db import PawgressDB
+from pawgress import planner
+from pawgress.agent import ask_project_agent
+from pawgress.db import PawgressDB
+from pawgress.ui_backend import SAFE_PET_NAMES, Workspace
 from tests.helpers import button, navigate, run_app
-from ui_backend import SAFE_PET_NAMES, Workspace
 
 
 @pytest.fixture
@@ -108,6 +108,42 @@ def test_focus_save_triggers_project_pet_celebration(workspace):
     navigate(app, "Maple's House")
     assert any("Maple celebrates your saved" in box.value for box in app.success)
     assert workspace.companion(pid)["treats"] == 0
+
+
+def test_full_completion_celebration_archive_and_active_project_removal(workspace):
+    pid = create_project(workspace, "cat", "Olive")
+    tasks = workspace.snapshot(pid)["tasks"]
+    workspace.start_focus(
+        pid, tasks[0]["id"], now=datetime.now(timezone.utc) - timedelta(seconds=3)
+    )
+    app = run_app()
+    navigate(app, "Timeline & Focus")
+    button(app, "End session").click().run()
+    assert len(workspace.snapshot(pid)["focus_sessions"]) == 1
+    assert workspace.snapshot(pid)["focus_sessions"][0]["duration_seconds"] >= 1
+    assert workspace.companion(pid)["treats"] == 0
+    for task in tasks:
+        app.selectbox(key=f"task_status_{pid}_{task['id']}").select("done")
+        app.button(key=f"update_{task['id']}").click().run()
+    assert not app.exception
+    assert app.session_state.route == "celebrate"
+    assert app.title[0].value == "You did it, together with Olive!"
+    assert workspace.completion_summary(pid)["completed_tasks"] == 2
+    assert workspace.completion_summary(pid)["milestones"] == 1
+    assert workspace.completion_summary(pid)["focus_seconds"] >= 1
+    assert workspace.companion(pid)["treats"] == 2
+    assert not workspace.claim_completion_celebration(pid)
+    app.checkbox[0].check().run()
+    button(app, "Archive project").click().run()
+    assert workspace.snapshot(pid)["project"]["archived"]
+    assert len(workspace.snapshot(pid)["focus_sessions"]) == 1
+    assert workspace.companion(pid)["treats"] == 2
+    button(app, "Welcome / Projects").click().run()
+    button(app, "Open active projects").click().run()
+    assert not any(button.label == "Open" for button in app.button)
+    button(app, "Welcome / Projects").click().run()
+    button(app, "View archived projects").click().run()
+    assert any(button.label == "Open" for button in app.button)
 
 
 def test_timeline_exposes_filters_and_confirmed_bulk_delete(workspace):
@@ -448,7 +484,7 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
 
 
 def test_planning_start_day_respects_both_server_and_user_calendar(monkeypatch):
-    import app as app_module
+    import pawgress.app as app_module
 
     class ServerDate(date):
         @classmethod
@@ -514,7 +550,7 @@ def test_focus_task_selection_survives_navigation_and_session_does_not_complete_
 
 
 def test_model_replan_is_preview_only_then_explicit_apply(workspace):
-    from planner import propose_replan
+    from pawgress.planner import propose_replan
 
     pid = create_project(workspace)
     snapshot = workspace.snapshot(pid)
