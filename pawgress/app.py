@@ -150,15 +150,28 @@ def draw_pet(
         pet_image = f'<img class="pg-companion pg-cat {"building" if state == "focusing" and moving else ""}" src="{asset("cat_companion.png")}" alt="{name}, {state_alt}">'
     else:
         pet_image = f'<img class="pg-companion pg-dog {"building" if state == "focusing" and moving else ""}" src="{asset(dog_pose + ".png")}" alt="{name}, {state_alt}">'
-    decoration_icons = ("🌿", "🌼", "✨")[: min(3, upgrades.get("decoration", 0))]
-    decorations = (
-        f'<div class="pg-decorations" role="img" aria-label="{len(decoration_icons)} home decoration upgrades">{"".join(decoration_icons)}</div>'
-        if decoration_icons
-        else ""
-    )
+    house_level = min(3, max(0, int(upgrades.get("house", 0))))
+    toy_level = min(3, max(0, int(upgrades.get("toy", 0))))
+    decoration_level = min(3, max(0, int(upgrades.get("decoration", 0))))
+    room_features = ""
+    if not outside:
+        if house_level >= 1:
+            room_features += '<div class="pg-room-feature pg-house-rug" role="img" aria-label="Cozy upgraded rug"></div>'
+        if house_level >= 2:
+            room_features += '<div class="pg-room-feature pg-house-shelf" role="img" aria-label="Wall shelf upgrade"></div>'
+        if house_level >= 3:
+            room_features += '<div class="pg-room-feature pg-house-lights" role="img" aria-label="Warm house lights upgrade"></div>'
+        if decoration_level >= 1:
+            room_features += '<div class="pg-room-feature pg-decor-garland" role="img" aria-label="Decorative wall garland"></div>'
+        if decoration_level >= 2:
+            room_features += '<div class="pg-room-feature pg-decor-frame" role="img" aria-label="Framed pet portrait decoration"></div>'
+        if decoration_level >= 3:
+            room_features += '<div class="pg-room-feature pg-decor-plant" role="img" aria-label="Potted plant decoration"></div>'
+    if companion.get("ball"):
+        extra = extra.replace('class="pg-ball"', f'class="pg-ball pg-toy-level-{toy_level}"')
     st.html(f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" aria-label="{name}, {state_alt}">
       <img class="pg-world" src="{asset(world)}" alt="{"Home construction stage " + str(stage) if outside else "Your companion’s sunlit room"}">
-      {extra}{decorations}{pet_image}
+      {extra}{room_features}{pet_image}
     </div>''')
 
 

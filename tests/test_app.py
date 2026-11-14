@@ -431,7 +431,7 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
         "feeding",
         {"stage": 1, "bed": True, "ball": True, "treats": 2},
         "Inside",
-        {"decoration": 2},
+        {"house": 3, "toy": 2, "decoration": 3},
     )
 
     scene = rendered[0]
@@ -440,10 +440,15 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     assert "cat_companion.webp" not in scene
     assert "data:image/webp;base64," in scene
     assert 'class="pg-bed"' in scene
-    assert 'class="pg-ball"' in scene
+    assert 'class="pg-ball pg-toy-level-2"' in scene
     assert 'class="pg-treat"' in scene
-    assert 'class="pg-decorations"' in scene
-    assert "🌿🌼" in scene
+    assert 'class="pg-room-feature pg-house-rug"' in scene
+    assert 'class="pg-room-feature pg-house-shelf"' in scene
+    assert 'class="pg-room-feature pg-house-lights"' in scene
+    assert 'class="pg-room-feature pg-decor-garland"' in scene
+    assert 'class="pg-room-feature pg-decor-frame"' in scene
+    assert 'class="pg-room-feature pg-decor-plant"' in scene
+    assert "🌿" not in scene
 
 
 def test_completion_archive_is_readonly_and_project_isolation(workspace):
