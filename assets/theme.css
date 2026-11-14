@@ -168,5 +168,9 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 .pg-upgrade-display { padding: 1rem; border-radius: 18px; background: #eaf3ee; font-size: 2rem; text-align: center; }
 .pg-celebrate { padding: 1rem; color: #3e6e55; text-align: center; font-weight: 700; animation: pg-breathe 1.5s ease-in-out 2 alternate; }
 @keyframes pg-breathe { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+/* Compact collapsed rows keep the task list scannable until details are needed. */
+[data-testid="stExpander"] details > summary { min-height: 2.65rem; padding-block: .35rem; }
+[data-testid="stExpander"] details > summary p { font-size: .9rem; font-weight: 600; }
+[data-testid="stForm"] [data-testid="stHorizontalBlock"] { align-items: end; gap: .55rem; }
 @media (max-width: 800px) { .st-key-persistent_chat { position: static; max-height: none; } }
 @media (prefers-reduced-motion: reduce) { .pg-cat-moving svg, .pg-celebrate { animation: none; } }

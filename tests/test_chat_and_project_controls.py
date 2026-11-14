@@ -130,22 +130,30 @@ def test_date_edits_preserve_ids_progress_rewards_focus_and_fresh_chat(saved_wor
     ws.update_task(pid, task["id"], "done")
     rewards = ws.companion(pid)
     old = ws.snapshot(pid)
-    earlier = date.today() + timedelta(days=10)
+    later = date.today() + timedelta(days=30)
     ws.update_project_dates(
         pid,
-        earlier,
-        milestone_dates={phase["id"]: {"due_date": earlier}},
-        task_dates={task["id"]: earlier},
+        later,
+        milestone_dates={phase["id"]: {"due_date": later}},
     )
     after = Workspace(ws.path).snapshot(pid)
-    assert after["project"]["deadline"] == earlier.isoformat()
+    assert after["project"]["deadline"] == later.isoformat()
     assert after["tasks"][0]["id"] == task["id"]
     assert after["tasks"][0]["completed_at"] == old["tasks"][0]["completed_at"]
+    assert after["tasks"][0]["due_date"] == old["tasks"][0]["due_date"]
     assert after["tasks"][0]["status"] == "done"
     assert after["focus_sessions"] == old["focus_sessions"]
     assert ws.companion(pid) == rewards
-    assert ws.schedule_reader(str(pid))["deadline"] == earlier.isoformat()
+    assert ws.schedule_reader(str(pid))["deadline"] == later.isoformat()
     assert after["milestones"][0]["rationale"] == phase["rationale"]
+    with pytest.raises(ValueError, match="Completed and unnecessary task dates"):
+        ws.update_project_dates(
+            pid,
+            later + timedelta(days=1),
+            milestone_dates={phase["id"]: {"due_date": later + timedelta(days=1)}},
+            task_dates={task["id"]: later + timedelta(days=1)},
+        )
+    assert ws.snapshot(pid)["tasks"][0]["due_date"] == old["tasks"][0]["due_date"]
 
 
 def test_invalid_timeline_or_foreign_id_rolls_back_every_date(saved_workspace):
@@ -199,13 +207,17 @@ def test_delete_cascades_metadata_receipts_and_timer_without_affecting_other_pro
         ws.delete_project(pid)
 
 
-def test_streamlit_edit_deadline_and_delete_project(saved_workspace):
+def test_streamlit_manual_deadline_adjustment_and_delete_project(saved_workspace):
     ws, pid = saved_workspace
     app = run_app()
     navigate(app, "Project Settings")
     later = date.today() + timedelta(days=25)
-    app.date_input(key=f"edit_deadline_{pid}").set_value(later)
-    button(app, "Save project changes").click().run()
+    app.date_input(key=f"replan_deadline_{pid}").set_value(later).run()
+    phase = ws.snapshot(pid)["milestones"][0]
+    task = ws.snapshot(pid)["tasks"][0]
+    app.date_input(key=f"manual_phase_end_{pid}_{phase['id']}").set_value(later)
+    app.date_input(key=f"manual_task_due_{pid}_{task['id']}").set_value(later)
+    button(app, "Save manual deadline and dates").click().run()
     assert not app.exception
     assert ws.snapshot(pid)["project"]["deadline"] == later.isoformat()
     assert button(app, "Delete project").disabled
@@ -214,6 +226,73 @@ def test_streamlit_edit_deadline_and_delete_project(saved_workspace):
     assert not app.exception
     assert ws.list_projects() == []
     assert not run_app().exception
+
+
+def test_manual_deadline_editor_offers_both_safe_adjustment_modes(saved_workspace):
+    ws, pid = saved_workspace
+    app = run_app()
+    navigate(app, "Project Settings")
+    mode = app.radio(key=f"deadline_method_{pid}")
+    assert mode.options == ["Manual Adjustment", "AI-Assisted Replanning"]
+    assert app.date_input(key=f"replan_deadline_{pid}").value == date.fromisoformat(
+        ws.snapshot(pid)["project"]["deadline"]
+    )
+    mode.set_value("AI-Assisted Replanning").run()
+    assert button(app, "Generate AI schedule proposal").disabled
+    assert not app.exception
+
+
+def _seed_replan_preview(app, ws, pid, deadline):
+    snapshot = ws.snapshot(pid)
+    proposal = {
+        "deadline": deadline.isoformat(),
+        "task_dates": {str(task["id"]): deadline.isoformat() for task in snapshot["tasks"]},
+        "milestone_dates": {
+            str(phase["id"]): {
+                "start_date": phase.get("start_date") or snapshot["project"]["start_date"],
+                "due_date": deadline.isoformat(),
+            }
+            for phase in snapshot["milestones"]
+        },
+        "explanation": "The preview keeps saved work and shows proposed dates.",
+    }
+    app.session_state[f"replan_{pid}"] = {
+        "proposal": proposal,
+        "signature": ws.replan_signature(pid),
+    }
+    app.run()
+
+
+def test_ai_replan_preview_requires_explicit_approval(saved_workspace):
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+    later = date.today() + timedelta(days=30)
+    app = run_app()
+    navigate(app, "Project Settings")
+    app.radio(key=f"deadline_method_{pid}").set_value("AI-Assisted Replanning").run()
+    app.date_input(key=f"replan_deadline_{pid}").set_value(later).run()
+    _seed_replan_preview(app, ws, pid, later)
+    apply_button = button(app, "Approve and save revised schedule")
+    assert apply_button.disabled
+    assert ws.snapshot(pid) == before
+    app.checkbox(key=f"approve_replan_{pid}").check().run()
+    button(app, "Approve and save revised schedule").click().run()
+    assert not app.exception
+    assert ws.snapshot(pid)["project"]["deadline"] == later.isoformat()
+
+
+def test_rejecting_ai_replan_preview_leaves_saved_project_unchanged(saved_workspace):
+    ws, pid = saved_workspace
+    before = ws.snapshot(pid)
+    later = date.today() + timedelta(days=30)
+    app = run_app()
+    navigate(app, "Project Settings")
+    app.radio(key=f"deadline_method_{pid}").set_value("AI-Assisted Replanning").run()
+    app.date_input(key=f"replan_deadline_{pid}").set_value(later).run()
+    _seed_replan_preview(app, ws, pid, later)
+    app.button(key=f"reject_replan_{pid}").click().run()
+    assert not app.exception
+    assert ws.snapshot(pid) == before
 
 
 def test_delete_rolls_back_rows_and_metadata_when_timer_cleanup_fails(saved_workspace, monkeypatch):
@@ -289,14 +368,12 @@ def test_existing_project_editor_changes_content_dates_and_survives_restart(save
     app.text_input(key=f"edit_phase_title_{pid}_{phase['id']}").set_value("Prepare campaign")
     app.text_input(key=f"edit_phase_reason_{pid}_{phase['id']}").set_value("Write and check copy")
     app.text_input(key=f"edit_task_title_{pid}_{task['id']}").set_value("Write campaign copy")
-    later = date.today() + timedelta(days=25)
-    app.date_input(key=f"edit_deadline_{pid}").set_value(later)
     button(app, "Save project changes").click().run()
     assert not app.exception
     saved = Workspace(ws.path).snapshot(pid)
     assert saved["project"]["display_name"] == "Revised campaign"
     assert saved["project"]["goal"] == "Launch the revised campaign with no meetings"
-    assert saved["project"]["deadline"] == later.isoformat()
+    assert saved["project"]["deadline"] == before["project"]["deadline"]
     assert saved["milestones"][0]["title"] == "Prepare campaign"
     assert saved["tasks"][0]["title"] == "Write campaign copy"
     assert saved["tasks"][0]["id"] == task["id"]
