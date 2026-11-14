@@ -44,7 +44,7 @@ Pawgress uses a local Ollama model for AI planning and chat. Install and start O
 
 ## Application workflow
 
-1. **Welcome / Project Selection:** create a project or open an active or archived one.
+1. **Welcome / Project Selection:** follow the always-visible getting-started announcement beside the dog and cat artwork, then create a project or open an active or archived one.
 2. **Create and review a plan:** select a dog or cat and name it, describe the goal, choose dates and constraints, generate a plan, and review it. A plan is written only after the explicit save confirmation.
 3. **Overview:** read the project summary, current progress, milestone, and upcoming work.
 4. **Timeline & Focus:** search and filter task rows, sort by due date/priority/status, select rows for confirmed bulk actions, or check Done for an immediate single-task completion. The focus timer and pet share a panel; pause or end the timer and choose task status afterward. A timer ending never completes a task automatically.
