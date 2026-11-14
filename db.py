@@ -154,7 +154,14 @@ class PawgressDB:
             for table, additions in {
                 "projects": ("start_date",),
                 "milestones": ("start_date", "rationale"),
-                "tasks": ("duration_days", "dependencies", "estimated_cost", "daily_work"),
+                "tasks": (
+                    "duration_days",
+                    "dependencies",
+                    "estimated_cost",
+                    "daily_work",
+                    "skipped",
+                    "deleted",
+                ),
             }.items():
                 columns = {
                     row["name"] for row in self.connection.execute(f"PRAGMA table_info({table})")
@@ -170,6 +177,10 @@ class PawgressDB:
                             if column == "estimated_cost"
                             else "TEXT NOT NULL DEFAULT '[]'"
                             if column == "daily_work"
+                            else "INTEGER NOT NULL DEFAULT 0 CHECK (skipped IN (0, 1))"
+                            if column == "skipped"
+                            else "INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))"
+                            if column == "deleted"
                             else "TEXT"
                         )
                         self.connection.execute(
@@ -432,9 +443,10 @@ class PawgressDB:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def list_tasks(self, project_id: int) -> list[Task]:
+    def list_tasks(self, project_id: int, *, include_deleted: bool = False) -> list[Task]:
+        deleted_clause = "" if include_deleted else " AND deleted = 0"
         rows = self.connection.execute(
-            """SELECT * FROM tasks WHERE project_id = ?
+            f"""SELECT * FROM tasks WHERE project_id = ?{deleted_clause}
             ORDER BY due_date, milestone_id, position, id""",
             (project_id,),
         ).fetchall()
@@ -442,13 +454,22 @@ class PawgressDB:
         for task in tasks:
             task["depends_on"] = json.loads(task.pop("dependencies", "[]"))
             task["daily_work"] = json.loads(task.get("daily_work") or "[]")
+            task["skipped"] = bool(task.get("skipped"))
+            task["deleted"] = bool(task.get("deleted"))
         return tasks
 
     def get_task(self, project_id: int, task_id: int) -> Task | None:
         row = self.connection.execute(
             "SELECT * FROM tasks WHERE project_id = ? AND id = ?", (project_id, task_id)
         ).fetchone()
-        return dict(row) if row else None
+        if row is None:
+            return None
+        task = dict(row)
+        task["depends_on"] = json.loads(task.pop("dependencies", "[]"))
+        task["daily_work"] = json.loads(task.get("daily_work") or "[]")
+        task["skipped"] = bool(task.get("skipped"))
+        task["deleted"] = bool(task.get("deleted"))
+        return task
 
     def update_task_status(self, project_id: int, task_id: int, status: str) -> dict[str, Any]:
         """Update only a task in the given project; focus time never calls this."""
@@ -456,8 +477,23 @@ class PawgressDB:
             raise ValueError(f"Unknown task status: {status!r}")
         with self.transaction():
             current = self.get_task(project_id, task_id)
-            if current is None:
+            if current is None or current.get("deleted"):
                 raise KeyError(f"task {task_id} is not in project {project_id}")
+            if status == "done":
+                if current.get("skipped"):
+                    raise ValueError(
+                        "A skipped task cannot be completed until it is marked required."
+                    )
+                all_tasks = {task["id"]: task for task in self.list_tasks(project_id)}
+                unmet = [
+                    all_tasks[dependency_id]["title"]
+                    for dependency_id in all_tasks[task_id].get("depends_on", [])
+                    if dependency_id in all_tasks
+                    and all_tasks[dependency_id]["status"] != "done"
+                    and not all_tasks[dependency_id].get("skipped")
+                ]
+                if unmet:
+                    raise ValueError("Complete or skip prerequisite(s) first: " + ", ".join(unmet))
             completed_at = (
                 current["completed_at"] or datetime.now(timezone.utc).isoformat(timespec="seconds")
                 if status == "done"
@@ -470,6 +506,35 @@ class PawgressDB:
         updated = self.get_task(project_id, task_id)
         assert updated is not None
         return updated
+
+    def set_task_skipped(self, project_id: int, task_id: int, skipped: bool) -> dict[str, Any]:
+        if not isinstance(skipped, bool):
+            raise ValueError("Skipped state must be true or false.")
+        with self.transaction():
+            current = self.get_task(project_id, task_id)
+            if current is None or current.get("deleted"):
+                raise KeyError(f"task {task_id} is not in project {project_id}")
+            self.connection.execute(
+                "UPDATE tasks SET skipped = ? WHERE project_id = ? AND id = ?",
+                (int(skipped), project_id, task_id),
+            )
+        updated = self.get_task(project_id, task_id)
+        assert updated is not None
+        return updated
+
+    def delete_tasks(self, project_id: int, task_ids: Sequence[int]) -> None:
+        ids = set(task_ids)
+        if not ids:
+            raise ValueError("Select at least one task.")
+        with self.transaction():
+            owned_ids = {task["id"] for task in self.list_tasks(project_id)}
+            missing = ids - owned_ids
+            if missing:
+                raise KeyError(f"Task(s) not in project {project_id}: {sorted(missing)}")
+            self.connection.executemany(
+                "UPDATE tasks SET deleted = 1, skipped = 1 WHERE project_id = ? AND id = ?",
+                [(project_id, task_id) for task_id in ids],
+            )
 
     def record_focus_session(
         self,
@@ -485,7 +550,8 @@ class PawgressDB:
         if duration < 1:
             raise ValueError("Focus session must last at least one second")
         with self.transaction():
-            if self.get_task(project_id, task_id) is None:
+            task = self.get_task(project_id, task_id)
+            if task is None or task.get("deleted"):
                 raise KeyError(f"task {task_id} is not in project {project_id}")
             cursor = self.connection.execute(
                 """INSERT INTO focus_sessions
@@ -511,5 +577,10 @@ class PawgressDB:
             "project": project,
             "milestones": self.list_milestones(project_id),
             "tasks": self.list_tasks(project_id),
+            "deleted_tasks": [
+                task
+                for task in self.list_tasks(project_id, include_deleted=True)
+                if task.get("deleted")
+            ],
             "focus_sessions": self.list_focus_sessions(project_id),
         }

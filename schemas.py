@@ -43,6 +43,8 @@ class Task(TypedDict):
     estimated_cost: float | None
     daily_work: list[dict[str, int | str]]
     completed_at: str | None
+    skipped: bool
+    deleted: bool
 
 
 class FocusSession(TypedDict):
