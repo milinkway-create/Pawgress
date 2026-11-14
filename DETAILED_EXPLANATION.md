@@ -16,6 +16,8 @@
 - `pawgress/schemas.py`: shared typed records and task-status definitions.
 - `pawgress/ui_backend.py`: persistence adapter for UI state, project operations, reward claims, focus lifecycle, and archive rules.
 - `pawgress/validation.py`: shared date, text, schedule, and timestamp validation.
+- `assets/logo.png`: the original Pawgress mark used unchanged in the sidebar, browser tab, and assistant avatar.
+- `assets/cat_companion.webp`: generated cat artwork rendered in the same room and reward scene as the dog.
 
 ### Evaluation files
 
@@ -43,17 +45,20 @@
 - The completion screen reports completed tasks out of required tasks alongside milestones and recorded focus duration.
 - Archived projects remain outside the active-project list and retain their saved project history, focus sessions, conversations, and pet rewards.
 - Product Python modules now live in the `pawgress/` package; the root launcher, database path, fixture path, imports, and tests were updated to match.
+- The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while decorations render inside the pet scene.
+- The sidebar spacing, project selector, section navigation, and chat panel follow the supplied pre-PR16 layout reference.
 - Generated Python/test caches and local SQLite files are excluded from Git; no saved database or project data was deleted or migrated.
 
 ## Testing outcomes
 
-- Full regression suite: **189 passed**, with **10 subtests passed**.
+- Full regression suite: **190 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
 - `ruff check .`: passed.
 - `ruff format --check .`: passed.
 - `python -m compileall -q app.py pawgress evaluation`: passed.
+- `assets/logo.png` matches the existing GitHub blob byte-for-byte; the cat-scene test verifies reactions, reward overlays, and in-panel decorations.
 
 ## Remaining known issues
 
-- The chat avatar remains a species emoji rather than a miniature rendering of the named pet.
+- Cat and dog reactions share CSS motion rather than separate pose artwork for each interaction.
 - Creating an AI-generated plan or using live project chat still requires a running, configured Ollama service; the example plan is available offline.
