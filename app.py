@@ -806,10 +806,16 @@ def saved_timeline(snapshot: dict, assessment: dict) -> None:
         st.subheader("Saved timeline")
         st.caption(assessment["reason"])
         for milestone in snapshot["milestones"]:
-            tasks = [t for t in snapshot["tasks"] if t["milestone_id"] == milestone["id"] and not t.get("skipped")]
+            tasks = [
+                t
+                for t in snapshot["tasks"]
+                if t["milestone_id"] == milestone["id"] and not t.get("skipped")
+            ]
             completed = sum(t["status"] == "done" for t in tasks)
             st.markdown(f"**{escape(milestone['title'])}**")
-            st.caption(f"{milestone_timing(milestone)} · {completed}/{len(tasks)} required tasks complete")
+            st.caption(
+                f"{milestone_timing(milestone)} · {completed}/{len(tasks)} required tasks complete"
+            )
             if milestone.get("rationale"):
                 st.caption(milestone["rationale"])
             st.progress(completed / len(tasks) if tasks else 0)
@@ -1144,7 +1150,9 @@ def overview_page(snapshot, assessment):
     st.write(project["goal"])
     a, b, c = st.columns(3)
     a.metric("Project completion", f"{assessment['percent_complete']}%")
-    b.metric("Required tasks complete", f"{assessment['completed_tasks']}/{assessment['total_tasks']}")
+    b.metric(
+        "Required tasks complete", f"{assessment['completed_tasks']}/{assessment['total_tasks']}"
+    )
     b.caption(
         f"Each required task counts equally. {assessment['skipped_tasks']} unnecessary task(s) excluded; deleted tasks no longer count."
     )
@@ -1167,7 +1175,13 @@ def overview_page(snapshot, assessment):
         (
             m
             for m in phases
-            if (required := [t for t in snapshot["tasks"] if t["milestone_id"] == m["id"] and not t.get("skipped")])
+            if (
+                required := [
+                    t
+                    for t in snapshot["tasks"]
+                    if t["milestone_id"] == m["id"] and not t.get("skipped")
+                ]
+            )
             and any(t["status"] != "done" for t in required)
         ),
         None,
@@ -1188,7 +1202,8 @@ def overview_page(snapshot, assessment):
         )
     st.subheader("Upcoming and overdue tasks")
     pending = sorted(
-        [t for t in snapshot["tasks"] if t["status"] != "done" and not t.get("skipped")], key=lambda t: t["due_date"]
+        [t for t in snapshot["tasks"] if t["status"] != "done" and not t.get("skipped")],
+        key=lambda t: t["due_date"],
     )
     for task in pending[:5]:
         flag = "Overdue" if task["due_date"] < local_today().isoformat() else "Upcoming"
@@ -1245,9 +1260,7 @@ def execution_tasks(project_id):
     due_filter = a.selectbox("Filter by deadline", ["Any date", "Today", "Next 7 days", "Overdue"])
     order = b.selectbox("Sort tasks", ["Deadline", "Priority", "Completion status"])
     today = local_today()
-    show_unnecessary = st.checkbox(
-        "Show unnecessary tasks", key=f"show_skipped_{project_id}"
-    )
+    show_unnecessary = st.checkbox("Show unnecessary tasks", key=f"show_skipped_{project_id}")
 
     def visible(t):
         days = (date.fromisoformat(t["due_date"]) - today).days
@@ -1288,7 +1301,9 @@ def execution_tasks(project_id):
                 + (
                     " · Prerequisites: "
                     + ", ".join(
-                        next((other["title"] for other in tasks if other["id"] == dep), f"task {dep}")
+                        next(
+                            (other["title"] for other in tasks if other["id"] == dep), f"task {dep}"
+                        )
                         for dep in task.get("depends_on", [])
                     )
                     if task.get("depends_on")
@@ -1365,9 +1380,11 @@ def execution_tasks(project_id):
     mid = (
         st.selectbox("Milestone to complete", list(names), format_func=names.get) if names else None
     )
-    count = sum(
-        t["milestone_id"] == mid and not t.get("skipped") for t in tasks
-    ) if mid is not None else 0
+    count = (
+        sum(t["milestone_id"] == mid and not t.get("skipped") for t in tasks)
+        if mid is not None
+        else 0
+    )
     confirmed = st.checkbox(
         f"Confirm that all {count} required tasks in this milestone are complete.",
         key=f"milestone_confirm_{project_id}_{mid}",

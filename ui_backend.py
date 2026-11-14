@@ -644,10 +644,7 @@ class Workspace:
     def _sync_completion(db, project_id):
         snapshot = db.get_project_snapshot(project_id)
         tasks = [t for t in snapshot["tasks"] if not t.get("skipped")]
-        complete = (
-            bool(tasks)
-            and all(t["status"] == "done" for t in tasks)
-        )
+        complete = bool(tasks) and all(t["status"] == "done" for t in tasks)
         key = f"project:{project_id}:completed_at"
         if complete and not Workspace._get(db, key):
             dates = [t["completed_at"] for t in tasks if t.get("completed_at")]
@@ -661,10 +658,7 @@ class Workspace:
             snapshot = db.get_project_snapshot(project_id)
             tasks = snapshot["tasks"]
             required_tasks = [t for t in tasks if not t.get("skipped")]
-            complete = (
-                bool(required_tasks)
-                and all(t["status"] == "done" for t in required_tasks)
-            )
+            complete = bool(required_tasks) and all(t["status"] == "done" for t in required_tasks)
             completed_at = self._get(db, f"project:{project_id}:completed_at")
             if complete and not completed_at:
                 dates = [t["completed_at"] for t in tasks if t.get("completed_at")]
@@ -676,7 +670,13 @@ class Workspace:
                 "required_tasks": len(required_tasks),
                 "skipped_tasks": len(tasks) - len(required_tasks),
                 "milestones": sum(
-                    bool(owned := [t for t in tasks if t["milestone_id"] == m["id"] and not t.get("skipped")])
+                    bool(
+                        owned := [
+                            t
+                            for t in tasks
+                            if t["milestone_id"] == m["id"] and not t.get("skipped")
+                        ]
+                    )
                     and all(t["status"] == "done" for t in owned)
                     for m in snapshot["milestones"]
                 ),
@@ -723,7 +723,9 @@ class Workspace:
                             for dependency in tasks[task_id].get("depends_on", [])
                         )
                     }
-                    skipped_selected = {task_id for task_id in selected if tasks[task_id].get("skipped")}
+                    skipped_selected = {
+                        task_id for task_id in selected if tasks[task_id].get("skipped")
+                    }
                     if skipped_selected:
                         raise ValueError("Mark selected tasks as required before completing them.")
                     if not ready:

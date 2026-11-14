@@ -154,7 +154,14 @@ class PawgressDB:
             for table, additions in {
                 "projects": ("start_date",),
                 "milestones": ("start_date", "rationale"),
-                "tasks": ("duration_days", "dependencies", "estimated_cost", "daily_work", "skipped", "deleted"),
+                "tasks": (
+                    "duration_days",
+                    "dependencies",
+                    "estimated_cost",
+                    "daily_work",
+                    "skipped",
+                    "deleted",
+                ),
             }.items():
                 columns = {
                     row["name"] for row in self.connection.execute(f"PRAGMA table_info({table})")
@@ -474,7 +481,9 @@ class PawgressDB:
                 raise KeyError(f"task {task_id} is not in project {project_id}")
             if status == "done":
                 if current.get("skipped"):
-                    raise ValueError("A skipped task cannot be completed until it is marked required.")
+                    raise ValueError(
+                        "A skipped task cannot be completed until it is marked required."
+                    )
                 all_tasks = {task["id"]: task for task in self.list_tasks(project_id)}
                 unmet = [
                     all_tasks[dependency_id]["title"]
@@ -484,9 +493,7 @@ class PawgressDB:
                     and not all_tasks[dependency_id].get("skipped")
                 ]
                 if unmet:
-                    raise ValueError(
-                        "Complete or skip prerequisite(s) first: " + ", ".join(unmet)
-                    )
+                    raise ValueError("Complete or skip prerequisite(s) first: " + ", ".join(unmet))
             completed_at = (
                 current["completed_at"] or datetime.now(timezone.utc).isoformat(timespec="seconds")
                 if status == "done"

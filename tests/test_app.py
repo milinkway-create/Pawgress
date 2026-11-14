@@ -191,7 +191,9 @@ def test_progress_labels_cover_on_track_behind_and_all_skipped(workspace):
     past = (date.today() - timedelta(days=2)).isoformat()
     with PawgressDB(workspace.path) as db:
         with db.transaction():
-            db.connection.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (past, tasks[0]["id"]))
+            db.connection.execute(
+                "UPDATE tasks SET due_date = ? WHERE id = ?", (past, tasks[0]["id"])
+            )
     assert workspace.assessment(pid, as_of=date.today())["status"] == "behind"
     for task in tasks:
         workspace.update_task(pid, task["id"], "not_started")
