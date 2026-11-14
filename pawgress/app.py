@@ -1249,11 +1249,15 @@ def save_bulk_update(project_id):
         was_complete = workspace().completion_summary(project_id)["complete"]
         before = workspace().companion(project_id)
         status = st.session_state.get(f"bulk_status_{project_id}", "not_started")
+        selected = st.session_state.get(f"bulk_ids_{project_id}", [])
         workspace().update_tasks(
             project_id,
-            st.session_state.get(f"bulk_ids_{project_id}", []),
+            selected,
             status,
         )
+        for task_id in selected:
+            st.session_state[f"task_status_{project_id}_{task_id}"] = status
+            st.session_state[f"task_done_{project_id}_{task_id}"] = status == "done"
         clear_task_selection(project_id)
         maybe_celebrate_completion(project_id, was_complete)
         after = workspace().companion(project_id)
@@ -1282,9 +1286,10 @@ def save_bulk_delete(project_id):
 def save_bulk_skip(project_id):
     try:
         was_complete = workspace().completion_summary(project_id)["complete"]
-        workspace().set_tasks_skipped(
-            project_id, st.session_state.get(f"bulk_ids_{project_id}", []), True
-        )
+        selected = st.session_state.get(f"bulk_ids_{project_id}", [])
+        workspace().set_tasks_skipped(project_id, selected, True)
+        for task_id in selected:
+            st.session_state[f"task_skipped_{project_id}_{task_id}"] = True
         clear_task_selection(project_id)
         maybe_celebrate_completion(project_id, was_complete)
     except (ValueError, KeyError, sqlite3.Error) as error:
