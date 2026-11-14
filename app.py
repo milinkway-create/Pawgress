@@ -43,6 +43,7 @@ PROGRESS_LABELS = {
     "behind": "Behind",
     "insufficient_data": "No tasks yet",
 }
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 def workspace() -> Workspace:
@@ -241,6 +242,41 @@ def goal_form() -> None:
                 min_value=planning_start_day(),
                 key="goal_deadline",
             )
+            with st.expander("Availability and resource limits"):
+                unavailable_text = st.text_input(
+                    "Unavailable or booked dates",
+                    placeholder="YYYY-MM-DD, YYYY-MM-DD",
+                    help="Enter exact dates separated by commas. These dates will not receive planned work.",
+                    key="goal_unavailable_dates",
+                )
+                weekdays = st.multiselect(
+                    "Available weekdays",
+                    options=list(range(7)),
+                    default=list(range(7)),
+                    format_func=lambda day: WEEKDAYS[day],
+                    key="goal_available_weekdays",
+                )
+                daily_hours = st.number_input(
+                    "Maximum work per day in hours (0 = no limit)",
+                    min_value=0.0,
+                    max_value=24.0,
+                    value=0.0,
+                    step=0.5,
+                    key="goal_daily_hours",
+                )
+                use_budget = st.checkbox("Set a budget limit", key="goal_use_budget")
+                budget_amount = st.number_input(
+                    "Budget amount",
+                    min_value=0.0,
+                    value=0.0,
+                    step=50.0,
+                    key="goal_budget_amount",
+                )
+                budget_currency = st.selectbox(
+                    "Budget currency",
+                    ["USD", "EUR", "GBP", "JPY", "CNY"],
+                    key="goal_budget_currency",
+                )
             submitted = st.form_submit_button(
                 "Generate plan", type="primary", icon=":material/auto_awesome:"
             )
@@ -253,6 +289,18 @@ def goal_form() -> None:
             else:
                 settings = preferences()
                 try:
+                    unavailable_dates = [
+                        value.strip() for value in unavailable_text.split(",") if value.strip()
+                    ]
+                    constraints = {
+                        "unavailable_dates": unavailable_dates,
+                        "available_weekdays": weekdays,
+                        "daily_capacity_minutes": int(round(daily_hours * 60))
+                        if daily_hours > 0
+                        else None,
+                        "budget_amount": budget_amount if use_budget else None,
+                        "budget_currency": budget_currency,
+                    }
                     with st.status("Preparing your local model…", expanded=False) as progress:
                         last_update = [0.0]
 
@@ -280,6 +328,7 @@ def goal_form() -> None:
                             start_date=start.isoformat(),
                             on_progress=report,
                             milestone_detail=milestone_detail,
+                            constraints=constraints,
                         )
                         progress.update(label="Plan ready to review", state="complete")
                     st.session_state.draft = {
@@ -290,6 +339,7 @@ def goal_form() -> None:
                         "plan": plan,
                         "source": "ai",
                         "milestone_detail": milestone_detail,
+                        "constraints": constraints,
                         "token": uuid4().hex,
                         "pet_type": st.session_state.setup_pet_type,
                         "pet_name": st.session_state.setup_pet_name.strip() or random_pet_name(),
@@ -326,6 +376,12 @@ def review_plan() -> None:
             level = draft.get("milestone_detail", "auto")
             st.caption(
                 f"Milestone detail: {MILESTONE_LEVELS[level]['label']} · {len(draft['plan']['milestones'])} generated"
+            )
+            st.caption(
+                f"Planned completion: {pretty_day(draft['plan']['planned_completion_date'])} · Final deadline: {pretty_day(draft['deadline'])}"
+            )
+            st.caption(
+                "Effort and cost figures below are AI estimates, not recorded actuals or quotes."
             )
         with st.form(f"review_{token}"):
             title = st.text_input("Project name", value=draft["title"], max_chars=100)
@@ -378,14 +434,19 @@ def review_plan() -> None:
                         )
                     tasks = st.data_editor(
                         [
-                            {"title": t["title"], "due_date": date.fromisoformat(t["due_date"])}
-                            for t in milestone["tasks"]
+                            {
+                                "task_key": str(task_index),
+                                "title": t["title"],
+                                "due_date": date.fromisoformat(t["due_date"]),
+                            }
+                            for task_index, t in enumerate(milestone["tasks"])
                         ],
                         key=f"review_tasks_{token}_{index}",
                         hide_index=True,
                         num_rows="dynamic",
                         width="stretch",
                         column_config={
+                            "task_key": None,
                             "title": st.column_config.TextColumn(
                                 "Task", required=True, max_chars=200
                             ),
@@ -399,14 +460,68 @@ def review_plan() -> None:
                         task_date = task.get("due_date")
                         if isinstance(task_date, datetime):
                             task_date = task_date.date()
-                        clean_tasks.append(
-                            {
-                                "title": task.get("title"),
-                                "due_date": task_date.isoformat()
-                                if isinstance(task_date, date)
-                                else task_date,
-                            }
+                        clean_task = {
+                            "title": task.get("title"),
+                            "due_date": task_date.isoformat()
+                            if isinstance(task_date, date)
+                            else task_date,
+                        }
+                        task_key = task.get("task_key")
+                        if task_key is not None and str(task_key).isdigit():
+                            original = milestone["tasks"][int(task_key)]
+                            original_due = date.fromisoformat(original["due_date"])
+                            revised_due = (
+                                date.fromisoformat(clean_task["due_date"])
+                                if isinstance(clean_task["due_date"], str)
+                                else clean_task["due_date"]
+                            )
+                            day_shift = (revised_due - original_due).days
+                            clean_task.update(
+                                {
+                                    key: original[key]
+                                    for key in (
+                                        "duration_days",
+                                        "depends_on",
+                                        "estimated_minutes",
+                                        "estimated_cost",
+                                        "daily_work",
+                                    )
+                                    if key in original
+                                }
+                            )
+                            if day_shift and clean_task.get("daily_work"):
+                                clean_task["daily_work"] = [
+                                    {
+                                        **entry,
+                                        "date": (
+                                            date.fromisoformat(entry["date"])
+                                            + timedelta(days=day_shift)
+                                        ).isoformat(),
+                                    }
+                                    for entry in clean_task["daily_work"]
+                                ]
+                        clean_tasks.append(clean_task)
+                    renamed = {
+                        original["title"]: clean["title"]
+                        for original, clean in zip(milestone["tasks"], clean_tasks)
+                        if original["title"] != clean["title"]
+                    }
+                    for task in clean_tasks:
+                        task["depends_on"] = [
+                            renamed.get(value, value) for value in task.get("depends_on", [])
+                        ]
+                    st.caption(
+                        " · ".join(
+                            f"{task['title']}: ~{task.get('estimated_minutes', 0) / 60:g} h"
+                            + (
+                                f", estimated {task.get('estimated_cost'):.2f} {draft.get('constraints', {}).get('budget_currency', 'USD')}"
+                                if task.get("estimated_cost") is not None
+                                else ""
+                            )
+                            for task in clean_tasks
+                            if task.get("estimated_minutes") is not None
                         )
+                    )
                     phase = {"title": m_title, "due_date": due.isoformat(), "tasks": clean_tasks}
                     if phase_start is not None:
                         phase["start_date"] = phase_start.isoformat()
@@ -429,7 +544,11 @@ def review_plan() -> None:
                         project_start or planning_start_day(), planning_start_day()
                     ).isoformat()
                     clean = validate_plan(
-                        {"milestones": milestones}, deadline.isoformat(), start_date=earliest
+                        {"milestones": milestones},
+                        deadline.isoformat(),
+                        start_date=earliest,
+                        constraints=draft.get("constraints"),
+                        require_estimates=draft["source"] == "ai",
                     )
                     project_id = workspace().save_plan(
                         draft["goal"],
@@ -922,6 +1041,10 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                         if retry and history and history[-1]["role"] == "user"
                         else history,
                         response_preference=style,
+                        context_metadata={
+                            "application_timezone": prefs["timezone"],
+                            "configured_focus_target_minutes": prefs["focus_minutes"],
+                        },
                     )
                 ws.append_chat(
                     project_id,
