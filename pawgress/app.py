@@ -30,6 +30,7 @@ from .planner import (
 from .ui_backend import PET_SHOP, Workspace, random_pet_name
 
 ROOT = Path(__file__).resolve().parent.parent
+LOGO_PATH = ROOT / "assets" / "logo.png"
 APP_VERSION = "2026.11.13.1"
 STATUS_LABELS = {
     "not_started": "To do",
@@ -91,8 +92,14 @@ def asset(name: str) -> str:
     return f"data:{mime};base64," + b64encode(path.read_bytes()).decode("ascii")
 
 
-def draw_pet(state: str, companion: dict | None = None, room: str = "Inside") -> None:
+def draw_pet(
+    state: str,
+    companion: dict | None = None,
+    room: str = "Inside",
+    upgrades: dict | None = None,
+) -> None:
     companion = companion or {"stage": 0, "bed": False, "ball": False, "treats": 0}
+    upgrades = upgrades or {}
     settings = preferences()
     selected = st.session_state.get("project_picker")
     pet = (
@@ -138,31 +145,18 @@ def draw_pet(state: str, companion: dict | None = None, room: str = "Inside") ->
         "milestone_complete": "session_finished",
     }.get(state, state)
     if pet["type"] == "cat":
-        happy = state in {
-            "session_finished",
-            "feeding",
-            "playing",
-            "task_complete",
-            "milestone_complete",
-        }
-        st.html(f'''<div class="pg-cat-home pg-pet-{state} {"pg-cat-moving" if moving else ""}" aria-label="{name}, {state_alt}">
-          <svg viewBox="0 0 460 260" role="img" aria-label="Cat companion">
-          <rect width="460" height="260" rx="24" fill="{"#deeee5" if outside else "#f5e7da"}"/>
-          <ellipse cx="230" cy="226" rx="115" ry="14" fill="#d9c8b4"/>
-          <path d="M280 205 Q370 180 325 140" fill="none" stroke="#daaa75" stroke-width="22" stroke-linecap="round"/>
-          <ellipse cx="230" cy="184" rx="65" ry="47" fill="#daaa75"/>
-          <path d="M164 121 L168 49 L211 83 Q235 69 254 83 L295 49 L296 127Z" fill="#daaa75"/>
-          <path d="M176 87 L179 65 L195 83 M271 83 L284 65 L285 91" stroke="#e9b5ac" stroke-width="10"/>
-          <ellipse cx="230" cy="125" rx="69" ry="52" fill="#ecc491"/>
-          <path d="M192 119 q8 {-10 if happy else -5} 16 0 M251 119 q8 {-10 if happy else -5} 16 0" fill="none" stroke="#554435" stroke-width="5" stroke-linecap="round"/>
-          <path d="M224 134 L236 134 L230 141Z" fill="#b87773"/><path d="M230 141 q-9 14 -17 3 M230 141 q9 14 17 3" fill="none" stroke="#554435" stroke-width="3"/>
-          <path d="M180 137 L143 131 M181 146 L144 153 M280 137 L318 131 M280 146 L318 153" stroke="#80654b" stroke-width="2"/>
-          <text x="230" y="247" text-anchor="middle" fill="#554435" font-size="16">{name}</text>
-          </svg><div class="pg-pet-items">{"🛏️" if companion["bed"] else ""} {"⚽" if companion["ball"] else ""} {"🥣" if companion["treats"] else ""}</div></div>''')
-        return
+        pet_image = f'<img class="pg-companion pg-cat {"building" if state == "focusing" and moving else ""}" src="{asset("cat_companion.png")}" alt="{name}, {state_alt}">'
+    else:
+        pet_image = f'<img class="pg-companion pg-dog {"building" if state == "focusing" and moving else ""}" src="{asset(dog_pose + ".png")}" alt="{name}, {state_alt}">'
+    decoration_icons = ("🌿", "🌼", "✨")[: min(3, upgrades.get("decoration", 0))]
+    decorations = (
+        f'<div class="pg-decorations" role="img" aria-label="{len(decoration_icons)} home decoration upgrades">{"".join(decoration_icons)}</div>'
+        if decoration_icons
+        else ""
+    )
     st.html(f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" aria-label="{name}, {state_alt}">
       <img class="pg-world" src="{asset(world)}" alt="{"Home construction stage " + str(stage) if outside else "Your companion’s sunlit room"}">
-      {extra}<img class="pg-dog {"building" if state == "focusing" and moving else ""}" src="{asset(dog_pose + ".png")}" alt="{name}, {state_alt}">
+      {extra}{decorations}{pet_image}
     </div>''')
 
 
@@ -1007,7 +1001,7 @@ def settings_page() -> None:
                 st.success("Model ready. You can generate your plan now.")
             except ModelError as error:
                 display_error(error)
-        st.caption("Dog companion · current release. More companions can join later.")
+        st.caption("Choose a dog or cat companion; both share the same rewards and reactions.")
         st.caption(
             f"Pawgress version {APP_VERSION} · final-answer chat and existing-project editor"
         )
@@ -1026,7 +1020,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
             if not history:
                 with st.chat_message(
                     "assistant",
-                    avatar=("🐱" if pet["type"] == "cat" else "🐶") if pet else "🐾",
+                    avatar=str(LOGO_PATH),
                 ):
                     st.write(
                         "Tell me what’s on your mind—‘I’m stuck’, ‘I only have 20 minutes’, or a question about your project. English and 中文 are welcome."
@@ -1045,9 +1039,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 previous = message
                 with st.chat_message(
                     message["role"],
-                    avatar=("🐱" if pet["type"] == "cat" else "🐶")
-                    if message["role"] == "assistant" and pet
-                    else None,
+                    avatar=str(LOGO_PATH) if message["role"] == "assistant" else None,
                 ):
                     st.markdown(message["content"])
                     if message.get("activity"):
@@ -1112,9 +1104,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                             st.markdown(prompt)
                     with st.chat_message(
                         "assistant",
-                        avatar="🐱"
-                        if project_id and ws.snapshot(project_id)["pet"]["type"] == "cat"
-                        else "🐶",
+                        avatar=str(LOGO_PATH),
                     ):
                         live_reply = st.empty()
                 reply_parts = []
@@ -1578,7 +1568,7 @@ def house_page(project_id, read_only=False):
         f"<style>.st-key-pet_panel {{border: {2 + upgrades.get('house', 0) * 2}px solid {border}; border-radius:24px; padding:.5rem; background:{border}33;}}</style>"
     )
     with st.container(key="pet_panel"):
-        draw_pet(state, reward, room)
+        draw_pet(state, reward, room, upgrades)
         if upgrades:
             st.caption(
                 f"Home level {upgrades.get('house', 0)} · Toy level {upgrades.get('toy', 0)} · Decorations {upgrades.get('decoration', 0)}"
@@ -1658,9 +1648,6 @@ def house_page(project_id, read_only=False):
         ):
             ws.buy_pet_item(project_id, item)
             st.rerun()
-    st.html(
-        f'<div class="pg-upgrade-display" aria-label="Saved home upgrades">{"🧸" * upgrades.get("toy", 0)} {"🏡" * upgrades.get("house", 0)} {"🌿" * upgrades.get("decoration", 0)}</div>'
-    )
 
 
 def record_editor(project_id):
@@ -1968,28 +1955,38 @@ def sidebar(projects):
         st.session_state.project_picker = None
     selected = st.session_state.project_picker
     with st.sidebar:
-        st.markdown("## 🐾 Pawgress")
-        if st.button("Welcome / Projects"):
+        st.html(
+            f'<div class="pg-brand"><img src="{asset("logo.png")}" alt="Pawgress logo"><span>pawgress</span></div>'
+        )
+        if st.button("Welcome / Projects", width="stretch"):
             st.session_state.route = "home"
             st.session_state.pop("draft", None)
             st.rerun()
         if selected is not None:
+            pet = workspace().snapshot(selected)["pet"]
+            options = ["Overview", "Timeline & Focus", f"{pet['name']}'s House", "Project Settings"]
+            if st.session_state.get("navigation") not in options:
+                st.session_state.navigation = "Overview"
+            st.radio("Project sections", options, key="navigation")
+            st.divider()
+            st.caption("YOUR PROJECTS")
             chosen = st.selectbox(
                 "Choose project",
                 list(ids),
                 key="project_switch",
                 index=list(ids).index(selected),
+                label_visibility="collapsed",
                 format_func=lambda i: (
                     ids[i]["display_name"] + (" · archived" if ids[i]["archived"] else "")
                 ),
             )
             if chosen != selected:
                 go_project(chosen)
-            pet = workspace().snapshot(selected)["pet"]
-            options = ["Overview", "Timeline & Focus", f"{pet['name']}'s House", "Project Settings"]
-            if st.session_state.get("navigation") not in options:
-                st.session_state.navigation = "Overview"
-            st.radio("Project sections", options, key="navigation")
+            if st.button("＋ New project", width="stretch"):
+                st.session_state.route = "create"
+                st.session_state.setup_pet_name = random_pet_name()
+                st.session_state.setup_pet_type = "dog"
+                st.rerun()
             if workspace().completion_summary(selected)["complete"] and st.button(
                 "View completion summary"
             ):
@@ -2007,11 +2004,16 @@ def sidebar(projects):
             st.write(
                 "Overview summarizes. Timeline & Focus is for work and task updates. Your pet’s house has rewards. Project Settings manages the plan and preferences."
             )
+        st.divider()
+        st.caption("Little steps make a home.")
+        st.caption("A project agent for your plans, progress and next steps.")
     return selected
 
 
 def main():
-    st.set_page_config(page_title="Pawgress · Project companion", page_icon="🐾", layout="wide")
+    st.set_page_config(
+        page_title="Pawgress · Project companion", page_icon=str(LOGO_PATH), layout="wide"
+    )
     st.html(f"<style>{(ROOT / 'assets' / 'theme.css').read_text()}</style>")
     st.session_state.setdefault("route", "home")
     try:
