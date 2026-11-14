@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from copy import deepcopy
 from datetime import date, timedelta
@@ -85,10 +86,9 @@ PLANNING_PROMPT = (
     "duration_days gives its inclusive work span. Keep that span inside its milestone. "
     "List exact prerequisite task titles in depends_on; dependent work starts after every "
     "prerequisite finishes. Link post-event, post-release, review, handoff and closure work "
-    "to its triggering task. Independent tasks may overlap. Use the available period deliberately: "
-    "a target date is a deadline, not a command to finish early, so distribute required stages "
-    "across the window when realistic. Early completion is valid when the scope genuinely finishes sooner; "
-    "do not add filler or stretch task durations just to occupy the calendar. "
+    "to its triggering task. Independent tasks may overlap. Treat the selected target as the intended "
+    "project finish date. For long windows, pace meaningful existing stages across the period and "
+    "schedule final required work close to the target. Do not add filler tasks or inflate durations. "
     "why is one short sentence, not an essay. "
     "Give approximate effort in estimated_minutes and list exact daily_work allocations; these are estimates, not commitments. "
     "Do not invent quantities, prices, or medical limits. Do not assume a person's physical or medical capacity. "
@@ -457,6 +457,30 @@ def validate_plan(
         raise PlanValidationError(str(exc)) from exc
 
 
+def _check_deadline_alignment(plan, start_day, deadline_day, rules):
+    """Reject long-window schedules that leave most of the selected period unused."""
+    window_days = (deadline_day - start_day).days + 1
+    if window_days <= 30:
+        return
+    early_days = min(7, max(3, math.ceil(window_days * 0.1)))
+    finish_floor = deadline_day - timedelta(days=early_days)
+    while finish_floor >= start_day and (
+        finish_floor.isoformat() in rules["unavailable_dates"]
+        or finish_floor.weekday() not in rules["available_weekdays"]
+    ):
+        finish_floor -= timedelta(days=1)
+    if finish_floor < start_day:
+        return
+    completion = date.fromisoformat(plan["planned_completion_date"])
+    if completion < finish_floor:
+        unused = (deadline_day - completion).days
+        raise PlanValidationError(
+            f"The current schedule finishes {unused} days before the selected target, leaving too much of the project period unused. "
+            f"Reallocate the existing meaningful milestones and tasks so the final required task is scheduled on or after {finish_floor.isoformat()}. "
+            "Do not add filler tasks or inflate work estimates."
+        )
+
+
 class PlanningClient(OllamaClient):
     """Planning customization only; networking lives in model_client.py."""
 
@@ -523,9 +547,9 @@ def generate_plan(
         "Each milestone must be distinct and useful; no duplicate stages, repeated tasks, filler, or unnecessary deliverables. "
         "Provide effort estimates in minutes and daily_work allocations whose sum equals estimated_minutes. "
         "If a budget is supplied, include estimated_cost for each task; label all effort and cost values as estimates. "
-        "The planned completion date is the last required task's finish and may be earlier than the project deadline when the goal's scope genuinely finishes sooner. "
-        "A target date is a deadline, not a command to finish early. "
-        "For a long date window, do not compress the required phases into the first part merely to finish early; pace them across the available period when that fits the goal. "
+        "Treat the selected target date as the intended project completion date, not just a distant cutoff. "
+        "For a date window longer than 30 days, schedule the final required task within the last 10% of the window (at most 7 days before the target), respecting unavailable dates and weekday restrictions. "
+        "Pace existing, meaningful work across the window; do not add filler tasks or inflate estimates to reach the target. "
         "If the required work cannot fit, return feasible=false, an empty milestones list, and a concise infeasible_reason; never omit required work to make it appear feasible. "
         "If workload has medical or physical implications, follow only explicit user-stated limits and do not infer medical capacity. "
         "Make each why explanation consistent with its dates and actual deliverables. Choose useful non-equal allocations."
@@ -560,6 +584,7 @@ def generate_plan(
                 require_schedule=True,
                 constraints=supplied_constraints,
             )
+            _check_deadline_alignment(plan, start_day, deadline_day, rules)
             _check_milestone_count(plan, preference)
             plan["applied_constraints"] = constraint_summary
             return plan
