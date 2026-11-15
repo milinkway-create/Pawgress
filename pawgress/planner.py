@@ -82,7 +82,8 @@ PLANNING_PROMPT = (
     "durations from the work and dependencies; no single fixed count or equal-day template. Use only essential tasks and brief action titles. "
     "Project days are inclusive: start_day=1,end_day=3 means three days. "
     "All days must be within 1..available_days; task.day is the inclusive finish day and "
-    "duration_days gives its inclusive work span. Keep that span inside its milestone. "
+    "duration_days gives its inclusive work span. A task's start is task.day - duration_days + 1; "
+    "keep that start on or after milestone.start_day and its finish on or before milestone.end_day. "
     "List exact prerequisite task titles in depends_on; dependent work starts after every "
     "prerequisite finishes. Link post-event, post-release, review, handoff and closure work "
     "to its triggering task. Independent tasks may overlap. Treat the selected target as the intended "
@@ -652,11 +653,15 @@ def generate_plan(
                     f"The model response exceeded the expanded output limit ({output_budget} tokens). "
                     "Try a shorter goal or fewer milestones, then generate again. No project data was saved."
                 ) from error
+            if "starts before its milestone" in str(error):
+                raise PlanValidationError(
+                    f"The model returned task dates that still do not fit their milestone after {attempt + 1} attempts: {error} "
+                    "Adjust the task finish date, shorten its inclusive duration, or move the milestone start earlier. "
+                    "Nothing was saved."
+                ) from error
             raise PlanValidationError(
                 f"The model's plan is still invalid after {attempt + 1} attempt(s): {error} "
-                "No stated constraint was relaxed and required work was not removed. Alternatives include "
-                "moving work to an available date, extending the deadline, increasing daily capacity or budget, "
-                "or explicitly revising the required scope."
+                "Review the task and milestone dates, then retry. Nothing was saved."
             ) from error
         # Do not resend the entire invalid JSON: the model can recompute from
         # the original goal/window and the specific error, with less prefill.
@@ -666,6 +671,9 @@ def generate_plan(
                 "content": prompt
                 + (
                     f"\nPrevious attempt failed: {error} Return a complete corrected compact plan. "
+                    "For every task, recompute its inclusive start as task.day - duration_days + 1. "
+                    "It must be on or after its milestone start_day, and task.day must be on or before milestone end_day. "
+                    "Correct the dates, duration or milestone boundary that caused the error, then recheck the full schedule. "
                     "Keep your own phase count and allocation judgement; no equal-day template."
                 ),
             }
