@@ -458,26 +458,35 @@ def validate_plan(
 
 
 def _check_deadline_alignment(plan, start_day, deadline_day, rules):
-    """Reject long-window schedules that leave most of the selected period unused."""
-    window_days = (deadline_day - start_day).days + 1
-    if window_days <= 30:
-        return
-    early_days = min(7, max(3, math.ceil(window_days * 0.1)))
-    finish_floor = deadline_day - timedelta(days=early_days)
-    while finish_floor >= start_day and (
-        finish_floor.isoformat() in rules["unavailable_dates"]
-        or finish_floor.weekday() not in rules["available_weekdays"]
-    ):
-        finish_floor -= timedelta(days=1)
-    if finish_floor < start_day:
-        return
-    completion = date.fromisoformat(plan["planned_completion_date"])
-    if completion < finish_floor:
-        unused = (deadline_day - completion).days
+    """Require the final milestone to reach the deadline and pace long plans."""
+    milestones = plan.get("milestones", [])
+    if not milestones:
         raise PlanValidationError(
-            f"The current schedule finishes {unused} days before the selected target, leaving too much of the project period unused. "
-            f"Reallocate the existing meaningful milestones and tasks so the final required task is scheduled on or after {finish_floor.isoformat()}. "
-            "Do not add filler tasks or inflate work estimates."
+            "The plan must include a final milestone ending on the project deadline."
+        )
+    window_days = (deadline_day - start_day).days + 1
+    if window_days > 30:
+        early_days = min(7, max(3, math.ceil(window_days * 0.1)))
+        finish_floor = deadline_day - timedelta(days=early_days)
+        while finish_floor >= start_day and (
+            finish_floor.isoformat() in rules["unavailable_dates"]
+            or finish_floor.weekday() not in rules["available_weekdays"]
+        ):
+            finish_floor -= timedelta(days=1)
+        completion = date.fromisoformat(plan["planned_completion_date"])
+        if finish_floor >= start_day and completion < finish_floor:
+            unused = (deadline_day - completion).days
+            raise PlanValidationError(
+                f"The current schedule finishes {unused} days before the selected target, leaving too much of the project period unused. "
+                f"Reallocate the existing meaningful milestones and tasks so the final required task is scheduled on or after {finish_floor.isoformat()}. "
+                "Do not add filler tasks or inflate work estimates."
+            )
+    final_milestone = milestones[-1]
+    if date.fromisoformat(final_milestone["due_date"]) != deadline_day:
+        raise PlanValidationError(
+            f"The final milestone ends on {final_milestone['due_date']}, before the selected project deadline "
+            f"{deadline_day.isoformat()}. Extend the final milestone to the deadline while keeping its work meaningful; "
+            "do not add filler tasks or inflate estimates."
         )
 
 
@@ -548,6 +557,7 @@ def generate_plan(
         "Provide effort estimates in minutes and daily_work allocations whose sum equals estimated_minutes. "
         "If a budget is supplied, include estimated_cost for each task; label all effort and cost values as estimates. "
         "Treat the selected target date as the intended project completion date, not just a distant cutoff. "
+        "The final milestone must end exactly on the project deadline; make its date range cover the target date. "
         "For a date window longer than 30 days, schedule the final required task within the last 10% of the window (at most 7 days before the target), respecting unavailable dates and weekday restrictions. "
         "Pace existing, meaningful work across the window; do not add filler tasks or inflate estimates to reach the target. "
         "If the required work cannot fit, return feasible=false, an empty milestones list, and a concise infeasible_reason; never omit required work to make it appear feasible. "
@@ -584,8 +594,8 @@ def generate_plan(
                 require_schedule=True,
                 constraints=supplied_constraints,
             )
-            _check_deadline_alignment(plan, start_day, deadline_day, rules)
             _check_milestone_count(plan, preference)
+            _check_deadline_alignment(plan, start_day, deadline_day, rules)
             plan["applied_constraints"] = constraint_summary
             return plan
         except (AttributeError, KeyError, TypeError, json.JSONDecodeError) as exc:
@@ -711,10 +721,17 @@ def propose_replan(snapshot, deadline, *, model=DEFAULT_MODEL, client=None, as_o
             if children:
                 edited.append({**phase, **dates, "tasks": children})
         if edited:
-            validate_plan(
+            plan = validate_plan(
                 {"milestones": edited},
                 deadline_day.isoformat(),
                 start_date=project.get("start_date"),
+            )
+            rules = normalize_constraints({})
+            _check_deadline_alignment(
+                plan,
+                date.fromisoformat(project.get("start_date") or today.isoformat()),
+                deadline_day,
+                rules,
             )
         return {**raw, "deadline": deadline_day.isoformat()}
     except (KeyError, TypeError, ValueError) as exc:
