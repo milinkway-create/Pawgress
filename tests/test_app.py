@@ -572,7 +572,8 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
         assert call["messages"][1] == messages[0]
         assert call["format"] is not planner.PLAN_SCHEMA
         milestone = call["format"]["properties"]["milestones"]["items"]
-        assert milestone["properties"]["start_day"]["type"] == "integer"
+        assert "start_day" not in milestone["properties"]
+        assert "end_day" not in milestone["properties"]
         task = milestone["properties"]["tasks"]["items"]
         assert task["properties"]["day"]["minimum"] == 1
         assert task["required"] == [
