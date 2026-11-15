@@ -329,6 +329,7 @@ def _distribute_milestone_dates_evenly(plan, project_start, project_deadline):
                 corrections.append(
                     {
                         "kind": "task_date",
+                        "reason": "milestone",
                         "milestone": milestone.get("title", "Milestone"),
                         "task": task.get("title", "Task"),
                         "old_due": old_due,
@@ -336,6 +337,112 @@ def _distribute_milestone_dates_evenly(plan, project_start, project_deadline):
                     }
                 )
         next_start = milestone_end + timedelta(days=1)
+
+    # Keep dependent tasks in order after the milestone date adjustments. Work
+    # may overlap only when no dependency requires it to wait.
+    entries = []
+    for milestone in milestones:
+        start = calendar_day(milestone["start_date"], "Milestone start")
+        end = calendar_day(milestone["due_date"], "Milestone deadline")
+        for task in milestone.get("tasks", []):
+            duration = task.get("duration_days", 1)
+            if isinstance(duration, bool) or not isinstance(duration, int) or duration < 1:
+                continue
+            entries.append((task, milestone, start, end, duration))
+
+    by_title = {}
+    title_counts = {}
+    by_id = {}
+    for entry in entries:
+        task = entry[0]
+        title_counts[task.get("title")] = title_counts.get(task.get("title"), 0) + 1
+        by_title[task.get("title")] = entry
+        if task.get("id") is not None:
+            by_id[task["id"]] = entry
+
+    prerequisites = {id(entry[0]): [] for entry in entries}
+    dependents = {id(entry[0]): [] for entry in entries}
+    entry_by_key = {id(entry[0]): entry for entry in entries}
+    for task, _, _, _, _ in entries:
+        dependencies = task.get("depends_on", [])
+        if not isinstance(dependencies, list):
+            continue
+        for dependency in dependencies:
+            required = (
+                by_title.get(dependency)
+                if isinstance(dependency, str) and title_counts.get(dependency) == 1
+                else by_id.get(dependency)
+                if isinstance(dependency, int) and not isinstance(dependency, bool)
+                else None
+            )
+            if required is not None:
+                prerequisites[id(task)].append(required)
+                dependents[id(required[0])].append(entry_by_key[id(task)])
+
+    remaining_count = {key: len(value) for key, value in prerequisites.items()}
+    ready = [entry for entry in entries if remaining_count[id(entry[0])] == 0]
+    ordered = []
+    while ready:
+        entry = ready.pop(0)
+        ordered.append(entry)
+        for child in dependents[id(entry[0])]:
+            remaining_count[id(child[0])] -= 1
+            if remaining_count[id(child[0])] == 0:
+                ready.append(child)
+    if len(ordered) != len(entries):
+        raise PlanValidationError("Task dependencies contain a cycle and cannot be scheduled.")
+
+    latest_due = {id(task): end for task, _, _, end, _ in entries}
+    for task, _, start, _, duration in reversed(ordered):
+        task_key = id(task)
+        for child in dependents[task_key]:
+            child_task, _, _, _, child_duration = child
+            latest_due[task_key] = min(
+                latest_due[task_key], latest_due[id(child_task)] - timedelta(days=child_duration)
+            )
+        earliest_due = start + timedelta(days=duration - 1)
+        if latest_due[task_key] < earliest_due:
+            raise PlanValidationError(
+                f"Dependency chain for task '{task.get('title', 'Task')}' cannot fit inside "
+                "the evenly divided milestone dates. Reduce the milestone count or extend the project dates."
+            )
+
+    scheduled_due = {}
+    for task, milestone, start, _, duration in ordered:
+        task_key = id(task)
+        earliest_due = start + timedelta(days=duration - 1)
+        for prerequisite in prerequisites[task_key]:
+            prerequisite_due = scheduled_due[id(prerequisite[0])]
+            earliest_due = max(earliest_due, prerequisite_due + timedelta(days=duration))
+        latest = latest_due[task_key]
+        if earliest_due > latest:
+            raise PlanValidationError(
+                f"Dependency chain for task '{task.get('title', 'Task')}' cannot fit inside "
+                "the evenly divided milestone dates. Reduce the milestone count or extend the project dates."
+            )
+        current_due = calendar_day(task["due_date"], "Task deadline")
+        new_due = min(max(current_due, earliest_due), latest)
+        scheduled_due[task_key] = new_due
+        shift = new_due - current_due
+        if shift:
+            task["due_date"] = new_due.isoformat()
+            for allocation in task.get("daily_work", []):
+                try:
+                    allocation["date"] = (
+                        calendar_day(allocation.get("date"), "Work date") + shift
+                    ).isoformat()
+                except ValueError:
+                    pass
+            corrections.append(
+                {
+                    "kind": "task_date",
+                    "reason": "dependency",
+                    "milestone": milestone.get("title", "Milestone"),
+                    "task": task.get("title", "Task"),
+                    "old_due": current_due.isoformat(),
+                    "new_due": new_due.isoformat(),
+                }
+            )
     return corrections
 
 
