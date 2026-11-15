@@ -457,13 +457,24 @@ def validate_plan(
         raise PlanValidationError(str(exc)) from exc
 
 
-def _check_deadline_alignment(plan, start_day, deadline_day, rules):
-    """Require the final milestone to reach the deadline and pace long plans."""
+def _check_final_milestone_deadline(plan, deadline_day):
+    """Require the last displayed milestone to end on the selected deadline."""
     milestones = plan.get("milestones", [])
     if not milestones:
         raise PlanValidationError(
             "The plan must include a final milestone ending on the project deadline."
         )
+    final_milestone = milestones[-1]
+    if date.fromisoformat(final_milestone["due_date"]) != deadline_day:
+        raise PlanValidationError(
+            f"The final milestone ends on {final_milestone['due_date']}, before the selected project deadline "
+            f"{deadline_day.isoformat()}. Extend the final milestone to the deadline while keeping its work meaningful; "
+            "do not add filler tasks or inflate estimates."
+        )
+
+
+def _check_deadline_alignment(plan, start_day, deadline_day, rules):
+    """Require deadline coverage and pace long-window task work."""
     window_days = (deadline_day - start_day).days + 1
     if window_days > 30:
         early_days = min(7, max(3, math.ceil(window_days * 0.1)))
@@ -481,13 +492,7 @@ def _check_deadline_alignment(plan, start_day, deadline_day, rules):
                 f"Reallocate the existing meaningful milestones and tasks so the final required task is scheduled on or after {finish_floor.isoformat()}. "
                 "Do not add filler tasks or inflate work estimates."
             )
-    final_milestone = milestones[-1]
-    if date.fromisoformat(final_milestone["due_date"]) != deadline_day:
-        raise PlanValidationError(
-            f"The final milestone ends on {final_milestone['due_date']}, before the selected project deadline "
-            f"{deadline_day.isoformat()}. Extend the final milestone to the deadline while keeping its work meaningful; "
-            "do not add filler tasks or inflate estimates."
-        )
+    _check_final_milestone_deadline(plan, deadline_day)
 
 
 class PlanningClient(OllamaClient):
@@ -726,13 +731,7 @@ def propose_replan(snapshot, deadline, *, model=DEFAULT_MODEL, client=None, as_o
                 deadline_day.isoformat(),
                 start_date=project.get("start_date"),
             )
-            rules = normalize_constraints({})
-            _check_deadline_alignment(
-                plan,
-                date.fromisoformat(project.get("start_date") or today.isoformat()),
-                deadline_day,
-                rules,
-            )
+            _check_final_milestone_deadline(plan, deadline_day)
         return {**raw, "deadline": deadline_day.isoformat()}
     except (KeyError, TypeError, ValueError) as exc:
         raise PlanValidationError(f"Replanning proposal is invalid: {exc}") from exc
