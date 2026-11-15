@@ -57,7 +57,7 @@
 - Task and focus presentation are separated into `task_ui.py` and `focus_ui.py`; the app module retains shared callbacks and page routing.
 - The welcome screen shows its getting-started steps as a permanent announcement beside dog and cat artwork instead of hiding instructions in a dropdown.
 - Active and archived projects appear in compact two-column cards with colored project headings and distinct active/archive labels.
-- The planner divides the full inclusive project date range evenly across the AI-selected milestone count; any remainder days go to the earliest milestones, and the last milestone ends on the deadline.
+- The model selects milestone count and content while the application assigns milestone dates by evenly dividing the full inclusive project date range; remainder days go to the earliest milestones, and the last milestone ends on the deadline.
 - Tasks shifted to fit an evenly assigned milestone keep their estimated durations; the complete schedule is revalidated for dependencies and constraints before review or saving.
 - The separate availability/resource expander was removed from project creation; the planner still validates structured constraints supplied by other callers.
 - Ordinary plans no longer request verbose per-day work allocations; those allocations remain required when availability or daily-capacity constraints need validation, reducing output size and generation time for typical plans.
