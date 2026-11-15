@@ -48,7 +48,6 @@ PLAN_SCHEMA = {
                                 "duration_days",
                                 "depends_on",
                                 "estimated_minutes",
-                                "daily_work",
                             ],
                             "properties": {
                                 "title": {"type": "string", "minLength": 1, "maxLength": 100},
@@ -90,7 +89,7 @@ PLANNING_PROMPT = (
     "project finish date. For long windows, pace meaningful existing stages across the period and "
     "schedule final required work close to the target. Do not add filler tasks or inflate durations. "
     "why is one short sentence, not an essay. "
-    "Give approximate effort in estimated_minutes and list exact daily_work allocations; these are estimates, not commitments. "
+    "Give a brief approximate effort estimate in estimated_minutes; include daily_work only when availability or a daily capacity limit requires it. "
     "Do not invent quantities, prices, or medical limits. Do not assume a person's physical or medical capacity. "
     "Use only deliverables implied by the goal or explicitly required; remove duplicate phases, filler and unnecessary outputs. "
     "Include review, handoff, final output and closure when the goal requires them. Explain only the dates actually assigned. "
@@ -157,14 +156,12 @@ def _model_schema(window_days, milestone_detail="auto", constraints=None):
     schema = deepcopy(PLAN_SCHEMA)
     preference = milestone_preference(milestone_detail)
     items = schema["properties"]["milestones"]
+    rules = normalize_constraints(constraints)
     has_hard_constraints = bool(
-        constraints
-        and (
-            constraints.get("unavailable_dates")
-            or constraints.get("available_weekdays") != set(range(7))
-            or constraints.get("daily_capacity_minutes") is not None
-            or constraints.get("budget_amount") is not None
-        )
+        rules["unavailable_dates"]
+        or rules["available_weekdays"] != set(range(7))
+        or rules["daily_capacity_minutes"] is not None
+        or rules["budget_amount"] is not None
     )
     # Let constrained generation report infeasibility without inventing phases.
     # For ordinary plans, keep the selected preference in the schema itself.
@@ -172,14 +169,25 @@ def _model_schema(window_days, milestone_detail="auto", constraints=None):
     if preference["max"] is not None:
         items["maxItems"] = preference["max"]
     phase = items["items"]["properties"]
+    task = phase["tasks"]["items"]
+    required = task["required"]
+    daily_work_required = bool(
+        rules["unavailable_dates"]
+        or rules["available_weekdays"] != set(range(7))
+        or rules["daily_capacity_minutes"] is not None
+    )
+    if daily_work_required:
+        if "daily_work" not in required:
+            required.append("daily_work")
+    else:
+        task["properties"].pop("daily_work", None)
     for key in ("start_day", "end_day"):
         phase[key]["maximum"] = window_days
     phase["tasks"]["items"]["properties"]["day"]["maximum"] = window_days
-    phase["tasks"]["items"]["properties"]["daily_work"]["items"]["properties"]["day"]["maximum"] = (
-        window_days
-    )
-    if constraints and constraints.get("budget_amount") is not None:
-        phase["tasks"]["items"]["required"].append("estimated_cost")
+    if daily_work_required:
+        task["properties"]["daily_work"]["items"]["properties"]["day"]["maximum"] = window_days
+    if rules["budget_amount"] is not None:
+        task["required"].append("estimated_cost")
     return schema
 
 
@@ -318,14 +326,16 @@ def _budget_from_goal(goal: str) -> tuple[float | None, str | None]:
 
 def _validate_feasibility(milestones, constraints, *, require_estimates):
     rules = normalize_constraints(constraints)
-    estimate_required = bool(
+    daily_work_required = bool(
         require_estimates
         and (
             rules["unavailable_dates"]
             or rules["available_weekdays"] != set(range(7))
             or rules["daily_capacity_minutes"] is not None
-            or rules["budget_amount"] is not None
         )
+    )
+    estimate_required = bool(
+        require_estimates and (daily_work_required or rules["budget_amount"] is not None)
     )
     daily_totals: dict[str, int] = {}
     total_cost = Decimal("0")
@@ -346,15 +356,26 @@ def _validate_feasibility(milestones, constraints, *, require_estimates):
         task_titles.add(title)
         estimate = task.get("estimated_minutes")
         work = task.get("daily_work")
-        if estimate_required and (estimate is None or not isinstance(work, list) or not work):
+        if estimate_required and estimate is None:
             raise PlanValidationError(
-                f"Task '{task['title']}' needs an estimated effort and daily work allocations."
+                f"Task '{task['title']}' needs an estimated effort to check the stated constraints."
             )
-        if estimate is None:
-            continue
+        if daily_work_required and (not isinstance(work, list) or not work):
+            raise PlanValidationError(
+                f"Task '{task['title']}' needs daily work allocations to check availability and capacity."
+            )
+        if isinstance(work, list) and work and estimate is None:
+            raise PlanValidationError(
+                f"Task '{task['title']}' needs an estimated effort for its daily work allocations."
+            )
         if not isinstance(work, list) or not work:
-            if estimate_required:
-                raise PlanValidationError(f"Task '{task['title']}' has no scheduled work days.")
+            if rules["budget_amount"] is not None:
+                cost = task.get("estimated_cost")
+                if isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0:
+                    raise PlanValidationError(
+                        f"Task '{task['title']}' needs an estimated cost to check the {rules['budget_currency']} budget."
+                    )
+                total_cost += Decimal(str(cost))
             continue
         allocated = 0
         work_dates = []
@@ -551,6 +572,16 @@ def generate_plan(
         ),
         "budget_currency": rules["budget_currency"],
     }
+    has_daily_constraints = bool(
+        rules["unavailable_dates"]
+        or rules["available_weekdays"] != set(range(7))
+        or rules["daily_capacity_minutes"] is not None
+    )
+    allocation_instruction = (
+        "Provide daily_work allocations for every task and make their minutes sum to estimated_minutes. "
+        if has_daily_constraints
+        else "Omit daily_work allocations; no daily capacity or availability limit needs validation. "
+    )
     prompt = (
         f"Goal: {clean_goal}\nProject start date: {start_day.isoformat()}"
         f"\nProject deadline: {deadline_day.isoformat()}"
@@ -559,7 +590,8 @@ def generate_plan(
         f"\nHard constraints (must not be relaxed): {json.dumps(constraint_summary)}."
         f"\nMilestone detail preference: {preference['instruction']} "
         "Each milestone must be distinct and useful; no duplicate stages, repeated tasks, filler, or unnecessary deliverables. "
-        "Provide effort estimates in minutes and daily_work allocations whose sum equals estimated_minutes. "
+        "Provide brief effort estimates in minutes. "
+        f"{allocation_instruction}"
         "If a budget is supplied, include estimated_cost for each task; label all effort and cost values as estimates. "
         "Treat the selected target date as the intended project completion date, not just a distant cutoff. "
         "The final milestone must end exactly on the project deadline; make its date range cover the target date. "
@@ -574,14 +606,15 @@ def generate_plan(
         active_client.on_progress = on_progress
         active_client.warm_up(model, on_progress=on_progress)
     messages = [{"role": "user", "content": prompt}]
+    output_budget = preference["tokens"]
     for attempt in range(max_retries + 1):
         if on_progress:
             on_progress({"stage": "repairing" if attempt else "generating", "elapsed_seconds": 0})
         response = active_client.chat(
             model=model,
             messages=messages,
-            format=_model_schema(window_days, milestone_detail, rules),
-            options={"temperature": 0, "num_predict": preference["tokens"]},
+            format=_model_schema(window_days, milestone_detail, supplied_constraints),
+            options={"temperature": 0, "num_predict": output_budget},
         )
         content = None
         try:
@@ -608,7 +641,17 @@ def generate_plan(
             error.__cause__ = exc
         except PlanValidationError as exc:
             error = exc
+        response_truncated = (
+            getattr(active_client, "last_metrics", {}).get("done_reason") == "length"
+        )
+        if response_truncated and attempt < max_retries:
+            output_budget = min(12_288, output_budget + max(1_024, output_budget // 2))
         if attempt == max_retries:
+            if response_truncated:
+                raise PlanValidationError(
+                    f"The model response exceeded the expanded output limit ({output_budget} tokens). "
+                    "Try a shorter goal or fewer milestones, then generate again. No project data was saved."
+                ) from error
             raise PlanValidationError(
                 f"The model's plan is still invalid after {attempt + 1} attempt(s): {error} "
                 "No stated constraint was relaxed and required work was not removed. Alternatives include "
