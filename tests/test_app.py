@@ -415,6 +415,30 @@ def test_pet_upgrades_have_rising_level_costs_and_one_time_complete_toy_collecti
     assert [pet_upgrade_cost("decoration", level) for level in range(2)] == [2, None]
 
 
+def test_pet_panel_explains_treats_shows_balance_and_applies_upgrade(workspace):
+    pid = create_project(workspace, "cat", "Olive")
+    tasks = workspace.snapshot(pid)["tasks"]
+    for task in tasks:
+        workspace.update_task(pid, task["id"], "done")
+    workspace.companion(pid)
+
+    app = run_app()
+    navigate(app, "Olive's House")
+    assert any(
+        metric.label == "Treat points to spend" and metric.value == "2" for metric in app.metric
+    )
+    assert any("Earn **1 treat**" in item.value for item in app.markdown)
+    assert any("Reopening it does not earn another" in item.value for item in app.markdown)
+    assert any("Focus sessions make your pet celebrate" in item.value for item in app.markdown)
+    assert any("Earned 2 total · Spent 0 · Available 2" in item.value for item in app.caption)
+    assert any("Adds a tiny wall shelf with a plush toy." in item.value for item in app.caption)
+    button(app, "Upgrade ball · 2").click().run()
+
+    assert not app.exception
+    assert workspace.pet_upgrades(pid)["toy"] == 1
+    assert workspace.companion(pid)["treats"] == 0
+
+
 def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatch):
     from types import SimpleNamespace
 
@@ -453,6 +477,9 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     assert 'class="pg-ball pg-toy-level-2"' in scene
     assert 'class="pg-treat"' in scene
     assert 'class="pg-room-feature pg-decor-toys"' in scene
+    assert 'class="pg-room-shelf"' in scene
+    assert 'class="pg-room-bunting"' in scene
+    assert 'class="pg-room-lamp"' in scene
     assert "data:image/svg+xml;base64," in scene
     assert 'aria-label="Complete pet toy collection"' in scene
     assert 'class="pg-pet-toy pg-pet-toy-bone"' in scene

@@ -167,9 +167,25 @@ def draw_pet(
         )
     if companion.get("ball"):
         extra = extra.replace('class="pg-ball"', f'class="pg-ball pg-toy-level-{toy_level}"')
+    house_level = min(3, max(0, int(upgrades.get("house", 0))))
+    house_features = ""
+    if not outside and house_level:
+        shelf = '<span class="pg-room-shelf" role="img" aria-label="A little wall shelf with a toy"></span>'
+        bunting = (
+            '<span class="pg-room-bunting" role="img" aria-label="Colorful room bunting">'
+            "<i></i><i></i><i></i></span>"
+            if house_level >= 2
+            else ""
+        )
+        lamp = (
+            '<span class="pg-room-lamp" role="img" aria-label="A cozy wall lamp"></span>'
+            if house_level >= 3
+            else ""
+        )
+        house_features = f'<div class="pg-house-features">{shelf}{bunting}{lamp}</div>'
     st.html(f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" aria-label="{name}, {state_alt}">
       <img class="pg-world" src="{asset(world)}" alt="{"Home construction stage " + str(stage) if outside else "Your companion’s sunlit room"}">
-      {extra}{room_features}{pet_image}
+      {extra}{room_features}{house_features}{pet_image}
     </div>''')
 
 
@@ -1242,17 +1258,8 @@ def house_page(project_id, read_only=False):
     snapshot = ws.snapshot(project_id)
     pet = snapshot["pet"]
     reward = ws.companion(project_id)
+    upgrades = ws.pet_upgrades(project_id)
     st.title(f"{pet['name']}'s House")
-    st.caption(f"Your {pet['type']} companion · {reward['treats']} treat points available")
-    room = st.radio(
-        "Environment",
-        ["Inside", "Outside"],
-        index=["Inside", "Outside"].index(pet["room"]),
-        horizontal=True,
-        disabled=read_only,
-    )
-    if room != pet["room"] and not read_only:
-        ws.set_pet(project_id, room=room)
     event = st.session_state.get(f"pet_event_{project_id}", {})
     active = ws.active_focus()
     focusing = active and active["project_id"] == project_id and not active.get("paused")
@@ -1263,118 +1270,184 @@ def house_page(project_id, read_only=False):
         if focusing
         else "idle"
     )
-    upgrades = ws.pet_upgrades(project_id)
     house_colors = ["#e3ebf3", "#c4ddcc", "#b9cbea", "#dbc5e6"]
-    border = house_colors[upgrades.get("house", 0)]
-    st.html(
-        f"<style>.st-key-pet_panel {{border: {2 + upgrades.get('house', 0) * 2}px solid {border}; border-radius:24px; padding:.5rem; background:{border}33;}}</style>"
-    )
+    house_level = min(3, max(0, int(upgrades.get("house", 0))))
+    border = house_colors[house_level]
+    st.html(f"<style>.st-key-pet_panel {{border: {2 + house_level * 2}px solid {border};}}</style>")
     with st.container(key="pet_panel"):
-        draw_pet(state, reward, room, upgrades)
-        if upgrades:
+        scene_col, treat_col = st.columns([1.05, 1], gap="large")
+        with scene_col:
+            room = st.radio(
+                "Room",
+                ["Inside", "Outside"],
+                index=["Inside", "Outside"].index(pet["room"]),
+                horizontal=True,
+                disabled=read_only,
+            )
+            if room != pet["room"] and not read_only:
+                ws.set_pet(project_id, room=room)
+            draw_pet(state, reward, room, upgrades)
+            if event.get("until", 0) > time.time():
+                st.success(event["message"])
+            actions = st.columns(2, gap="small")
+            if actions[0].button(
+                "Give a treat",
+                disabled=read_only or reward["treats"] < 1,
+                key=f"feed_pet_{project_id}",
+                help="Spend one treat point to feed your pet. This does not change task progress.",
+                width="stretch",
+            ):
+                ws.feed_pet(project_id)
+                st.session_state[f"pet_event_{project_id}"] = {
+                    "kind": "feeding",
+                    "until": time.time() + 15,
+                    "message": f"{pet['name']} enjoys a snack!",
+                }
+                st.rerun()
+            if actions[1].button(
+                "Play together",
+                disabled=read_only or not reward["ball"],
+                key=f"play_pet_{project_id}",
+                help="Unlock the ball after two first-time task completions. Playing does not spend treats.",
+                width="stretch",
+            ):
+                st.session_state[f"pet_event_{project_id}"] = {
+                    "kind": "playing",
+                    "until": time.time() + 15,
+                    "message": f"{pet['name']} is ready to play!",
+                }
+                st.rerun()
             st.caption(
-                f"Pet house level {upgrades.get('house', 0)} · Toy ball level {upgrades.get('toy', 0)} · Toy collection {'unlocked' if upgrades.get('decoration', 0) else 'locked'}"
+                "Room decorations appear beside your pet. House upgrades add a shelf, bunting, then a wall lamp."
             )
-    if event.get("until", 0) > time.time():
-        st.success(event["message"])
-    st.write(
-        f"**{len(reward['earned_tasks'])}** first-time task treats earned · **{len(reward['earned_milestones'])}** milestone celebrations"
-    )
-    st.caption(
-        "Each task earns one treat the first time it is completed. Reopening it never duplicates the reward. Rewards and upgrades stay with this project."
-    )
-    ball_progress = min(1.0, len(reward["earned_tasks"]) / 2)
-    bed_progress = 1.0 if reward["bed"] else 0.0
-    if not reward["bed"]:
-        milestone_tasks = {
-            milestone["id"]: [
-                task
-                for task in snapshot["tasks"]
-                if task["milestone_id"] == milestone["id"] and not task.get("skipped")
-            ]
-            for milestone in snapshot["milestones"]
-        }
-        best = max(
-            (
-                sum(task["status"] == "done" for task in tasks) / len(tasks)
-                for tasks in milestone_tasks.values()
-                if tasks
-            ),
-            default=0.0,
+
+        with treat_col:
+            with st.container(key="pet_treat_wallet"):
+                wallet_image, wallet_balance = st.columns([1, 3], vertical_alignment="center")
+                wallet_image.image(str(ROOT / "assets" / "item-treat.webp"), width=72)
+                wallet_balance.metric("Treat points to spend", reward["treats"])
+                total_earned = len(reward["earned_tasks"])
+                total_spent = max(0, total_earned - reward["treats"])
+                st.caption(
+                    f"Earned {total_earned} total · Spent {total_spent} · Available {reward['treats']}"
+                )
+                st.markdown("**How treats and unlocks work**")
+                st.markdown(
+                    "• Earn **1 treat** the first time you complete each task. Reopening it does not earn another.\n"
+                    "• Spend **1 treat** to feed your pet, or use the listed price for an upgrade.\n"
+                    "• Focus sessions make your pet celebrate, but do not add treats.\n"
+                    "• Finish a milestone's required tasks to unlock the cozy bed."
+                )
+
+            earned_tasks = len(reward["earned_tasks"])
+            ball_progress = min(1.0, earned_tasks / 2)
+            bed_progress = 1.0 if reward["bed"] else 0.0
+            if not reward["bed"]:
+                milestone_task_groups = [
+                    [
+                        task
+                        for task in snapshot["tasks"]
+                        if task["milestone_id"] == milestone["id"] and not task.get("skipped")
+                    ]
+                    for milestone in snapshot["milestones"]
+                ]
+                bed_progress = max(
+                    (
+                        sum(task["status"] == "done" for task in tasks) / len(tasks)
+                        for tasks in milestone_task_groups
+                        if tasks
+                    ),
+                    default=0.0,
+                )
+            with st.container(key="pet_unlock_progress"):
+                progress_ball, progress_bed = st.columns(2, gap="small")
+                with progress_ball:
+                    st.markdown("**Play ball**")
+                    st.caption(
+                        "Unlocked" if reward["ball"] else f"{earned_tasks}/2 task treats to unlock"
+                    )
+                    st.progress(ball_progress)
+                with progress_bed:
+                    st.markdown("**Cozy bed**")
+                    st.caption(
+                        "Unlocked"
+                        if reward["bed"]
+                        else f"{round(bed_progress * 100)}% of a milestone complete"
+                    )
+                    st.progress(bed_progress)
+
+        st.divider()
+        st.subheader("Make this home yours")
+        st.caption(
+            "Choose a little upgrade for your pet's room. Each price is paid with treat points."
         )
-        bed_progress = best
-    bed_done = round(bed_progress * 100)
-    bed_label = (
-        "Unlocked" if reward["bed"] else f"{bed_done}% of one milestone's required tasks complete"
-    )
-    ball_label = (
-        "Unlocked"
-        if reward["ball"]
-        else f"{len(reward['earned_tasks'])}/2 first-time task completions"
-    )
-    p1, p2 = st.columns(2)
-    with p1:
-        st.markdown(f"**Toy ball** · {ball_label}")
-        st.progress(ball_progress)
-    with p2:
-        st.markdown(f"**Cozy bed** · {bed_label}")
-        st.progress(bed_progress)
-    st.caption(
-        "Toy ball and house upgrades improve the same item and cost more at each level. The toy collection is a one-time purchase that unlocks all three room toys together."
-    )
-    a, b = st.columns(2)
-    if a.button(
-        "Give a treat",
-        disabled=read_only or reward["treats"] < 1,
-        help="Spend one earned treat point to feed your companion.",
-    ):
-        ws.feed_pet(project_id)
-        st.session_state[f"pet_event_{project_id}"] = {
-            "kind": "feeding",
-            "until": time.time() + 15,
-            "message": f"{pet['name']} enjoys a snack!",
-        }
-        st.rerun()
-    if b.button(
-        "Play together",
-        disabled=read_only or not reward["ball"],
-        help="Unlock the toy ball first, then play with your companion.",
-    ):
-        st.session_state[f"pet_event_{project_id}"] = {
-            "kind": "playing",
-            "until": time.time() + 15,
-            "message": f"{pet['name']} is ready to play!",
-        }
-        st.rerun()
-    upgrades = ws.pet_upgrades(project_id)
-    st.subheader("Make this home yours")
-    for item, cost in PET_SHOP.items():
-        level = min(upgrades.get(item, 0), PET_MAX_LEVELS[item])
-        next_cost = pet_upgrade_cost(item, level)
-        labels = {"toy": "Toy ball", "house": "Pet house", "decoration": "Toy collection"}
-        max_level = PET_MAX_LEVELS[item]
-        if next_cost is None:
-            st.write(
-                f"{labels[item]} · Unlocked"
-                if item == "decoration"
-                else f"{labels[item]} · level {level}/{max_level} · Max level"
-            )
-        else:
-            st.write(
-                f"{labels[item]} · level {level}/{max_level} · next purchase: {next_cost} treat points"
-            )
-        if st.button(
-            "Unlock toy collection" if item == "decoration" else f"Upgrade {labels[item].lower()}",
-            disabled=read_only or next_cost is None or reward["treats"] < next_cost,
-            key=f"buy_{project_id}_{item}",
-            help=(
-                "Spend 2 treat points once to add the complete plush bone, catnip fish, and yarn-ball set to the room."
-                if item == "decoration"
-                else f"Spend {next_cost} treat point(s) to improve the existing {labels[item].lower()} to level {level + 1}/{max_level}. Each next level costs more."
+        descriptions = {
+            "toy": "Level 1 adds a soft shadow; level 2 makes the ball larger; level 3 adds a warm glow.",
+            "house": (
+                "Adds a tiny wall shelf with a plush toy."
+                if house_level == 0
+                else "Adds cheerful wall bunting."
+                if house_level == 1
+                else "Adds a cozy wall lamp."
+                if house_level == 2
+                else "Your shelf, bunting, and wall lamp are all in place."
             ),
-        ):
-            ws.buy_pet_item(project_id, item)
-            st.rerun()
+            "decoration": "One purchase places a plush bone, catnip fish, and yarn ball in the room.",
+        }
+        images = {"toy": "item-ball.webp", "house": "item-bed.webp"}
+        labels = {"toy": "Playful ball", "house": "Cozy room", "decoration": "Toy collection"}
+        cards = st.columns(3, gap="small")
+        for card, item in zip(cards, PET_SHOP):
+            level = min(upgrades.get(item, 0), PET_MAX_LEVELS[item])
+            max_level = PET_MAX_LEVELS[item]
+            next_cost = pet_upgrade_cost(item, level)
+            owned = item == "decoration" and next_cost is None
+            unlocked = item != "toy" or reward["ball"]
+            with card:
+                with st.container(key=f"pet_upgrade_{project_id}_{item}"):
+                    if item == "decoration":
+                        st.html(
+                            f"""<div class="pg-shop-toys" role="img" aria-label="Plush bone, fish, and yarn ball" style="--pet-toy-sprite:url('{asset("pet-toys-sprite.svg")}')"><span class="pg-pet-toy pg-pet-toy-bone"></span><span class="pg-pet-toy pg-pet-toy-fish"></span><span class="pg-pet-toy pg-pet-toy-yarn"></span></div>"""
+                        )
+                    else:
+                        st.image(str(ROOT / "assets" / images[item]), width=74)
+                    st.markdown(f"**{labels[item]}**")
+                    if item == "decoration":
+                        st.caption("In the room" if owned else "One-time room decoration")
+                        st.progress(1.0 if owned else 0.0)
+                    else:
+                        st.caption(
+                            f"Level {level}/{max_level} · "
+                            + ("Max level" if next_cost is None else f"next: {next_cost} treats")
+                        )
+                        st.progress(level / max_level)
+                    st.caption(descriptions[item])
+                    if item == "toy" and not reward["ball"]:
+                        st.caption(
+                            f"Unlock the ball after {max(0, 2 - earned_tasks)} more first-time task completion(s)."
+                        )
+                    elif item == "decoration" and owned:
+                        st.success("All three toys are decorating the room.")
+                    elif next_cost is not None and reward["treats"] < next_cost:
+                        st.caption(f"Need {next_cost - reward['treats']} more treat(s).")
+
+                    if not owned and next_cost is not None:
+                        action = (
+                            f"Upgrade ball · {next_cost}"
+                            if item == "toy"
+                            else f"Upgrade room · {next_cost}"
+                            if item == "house"
+                            else f"Add all 3 toys · {next_cost}"
+                        )
+                        if st.button(
+                            action,
+                            disabled=read_only or not unlocked or reward["treats"] < next_cost,
+                            key=f"buy_{project_id}_{item}",
+                            help=descriptions[item],
+                            width="stretch",
+                        ):
+                            ws.buy_pet_item(project_id, item)
+                            st.rerun()
 
 
 def record_editor(project_id):

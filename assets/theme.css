@@ -126,6 +126,31 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 .pg-scene .pg-bed {width:31%; height:35%; left:2%; bottom:7%; z-index:1;}
 .pg-scene .pg-ball {width:16%; height:22%; left:23%; bottom:0; z-index:3;}
 .pg-scene .pg-treat {width:23%; height:27%; right:1%; bottom:3%; z-index:3;}
+.pg-house-features {position:absolute; inset:0; z-index:2; pointer-events:none;}
+.pg-room-shelf {position:absolute; right:8%; top:53%; width:21%; height:3%;
+  border-radius:5px; background:linear-gradient(#d8b48c,#b8895e);
+  box-shadow:0 3px 3px #53677735;}
+.pg-room-shelf::before {content:""; position:absolute; left:42%; bottom:70%;
+  width:21%; aspect-ratio:1; border-radius:50% 50% 42% 42%;
+  background:linear-gradient(140deg,#f6d9a6,#e6a96d); box-shadow:0 2px 3px #40566b33;}
+.pg-room-shelf::after {content:""; position:absolute; right:7%; top:60%;
+  width:22%; height:105%; border-radius:50% 50% 35% 35%;
+  background:linear-gradient(90deg,#96b89c,#c2d8bd);}
+.pg-room-bunting {position:absolute; right:7%; top:23%; width:25%; height:12%;
+  display:flex; align-items:flex-start; justify-content:space-evenly;
+  border-top:2px dotted #c28c87; transform:rotate(5deg);}
+.pg-room-bunting i {width:0; height:0; margin-top:1px;
+  border-left:7px solid transparent; border-right:7px solid transparent;
+  border-top:13px solid #f1b5a9; filter:drop-shadow(0 1px 1px #52677a33);}
+.pg-room-bunting i:nth-child(2) {border-top-color:#f2d38d; margin-top:4px;}
+.pg-room-bunting i:nth-child(3) {border-top-color:#a9cbb2;}
+.pg-room-lamp {position:absolute; right:13%; top:35%; width:8%; height:13%;
+  border-radius:50% 50% 30% 30%; background:#ffeab1;
+  box-shadow:0 0 18px 8px #ffeab166;}
+.pg-room-lamp::before {content:""; position:absolute; left:-48%; top:-18%; width:196%; height:43%;
+  border-radius:55% 55% 35% 35%; background:linear-gradient(#f5d99e,#e2bd7e);}
+.pg-room-lamp::after {content:""; position:absolute; left:46%; top:46%; width:8%; height:72%;
+  border-radius:5px; background:#bc966c;}
 .pg-focus-clock {font-variant-numeric:tabular-nums; font-size:2.7rem; line-height:1.3;
   color:#2c506e; letter-spacing:-.055em; font-weight:450; margin:.4rem 0;}
 .pg-task-meta {color:#7c91a6; font-size:.75rem; line-height:1.5;}
@@ -193,6 +218,25 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 .pg-pet-toy-bone {background-position:0 50%;}
 .pg-pet-toy-fish {background-position:50% 50%;}
 .pg-pet-toy-yarn {background-position:100% 50%;}
+.pg-shop-toys {display:flex; align-items:center; justify-content:center; gap:.2rem;
+  width:100%; height:82px; margin:.2rem 0 .45rem; padding:.35rem .55rem;
+  border-radius:12px; background:linear-gradient(145deg,#f5f8fd,#fff9f2);}
+.pg-shop-toys .pg-pet-toy {flex:0 0 28%; height:100%;}
+.st-key-pet_panel {background:linear-gradient(145deg,#fffdfa,#f7fbff);}
+.st-key-pet_treat_wallet,.st-key-pet_unlock_progress {
+  border:1px solid #e4ebf2; border-radius:15px; padding:.85rem .95rem;
+  background:linear-gradient(135deg,#fffaf0,#f6faff); margin-bottom:.7rem;
+}
+[class*="st-key-pet_upgrade_"] {
+  min-height:100%; border:1px solid #e2eaf2; border-radius:16px;
+  padding:.85rem .8rem; background:linear-gradient(155deg,#fff,#f8fbff);
+  box-shadow:0 4px 12px #58728a0a;
+}
+[class*="st-key-pet_upgrade_"] [data-testid="stImage"] img {
+  height:76px; object-fit:contain; filter:drop-shadow(0 3px 3px #61778a22);
+}
+.st-key-pet_panel [data-testid="stProgressBarTrack"] {height:.48rem; border-radius:999px;}
+.st-key-pet_panel [data-testid="stProgressBarTrack"] > div {border-radius:999px;}
 .pg-scene .pg-ball.pg-toy-level-1 {filter:drop-shadow(0 2px 3px #6c829455);}
 .pg-scene .pg-ball.pg-toy-level-2 {filter:drop-shadow(0 3px 4px #6c829477);transform:scale(1.08);}
 .pg-scene .pg-ball.pg-toy-level-3 {filter:drop-shadow(0 0 5px #f0c878aa);transform:scale(1.14);}
