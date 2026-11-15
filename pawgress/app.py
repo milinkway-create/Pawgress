@@ -368,6 +368,12 @@ def review_plan() -> None:
             st.caption(
                 "Effort and cost figures below are AI estimates, not recorded actuals or quotes."
             )
+            for correction in draft["plan"].get("automatic_corrections", []):
+                st.info(
+                    f"Milestone '{correction['milestone']}' start moved from "
+                    f"{pretty_day(correction['old_start'])} to {pretty_day(correction['new_start'])} "
+                    "to cover its task duration. Review this date before saving."
+                )
             constraints = draft.get("constraints", {})
             constraint_labels = []
             if constraints.get("unavailable_dates"):

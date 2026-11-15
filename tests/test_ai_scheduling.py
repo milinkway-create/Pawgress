@@ -125,6 +125,86 @@ def test_plan_retries_when_final_milestone_does_not_reach_project_deadline():
     assert plan["milestones"][-1]["due_date"] == deadline.isoformat()
 
 
+def test_plan_corrects_inclusive_task_span_and_revalidates_milestone_start():
+    start = date(2026, 11, 12)
+    deadline = date(2026, 11, 21)
+    invalid = {
+        "milestones": [
+            {
+                "title": "Audience research",
+                "start_day": 3,
+                "end_day": 10,
+                "why": "Define the audience before preparing the campaign.",
+                "tasks": [
+                    {
+                        "title": "Define user personas",
+                        "day": 4,
+                        "duration_days": 3,
+                        "depends_on": [],
+                        "estimated_minutes": 90,
+                    }
+                ],
+            }
+        ]
+    }
+    model = ModelOutputs(invalid)
+
+    plan = generate_plan(
+        "Prepare a campus campaign",
+        deadline.isoformat(),
+        start_date=start.isoformat(),
+        client=model,
+    )
+
+    task = plan["milestones"][0]["tasks"][0]
+    assert len(model.requests) == 1
+    assert task["duration_days"] == 3
+    assert task["due_date"] == "2026-11-15"
+    assert plan["milestones"][0]["start_date"] == "2026-11-13"
+    assert plan["automatic_corrections"] == [
+        {
+            "milestone": "Audience research",
+            "old_start": "2026-11-14",
+            "new_start": "2026-11-13",
+        }
+    ]
+
+
+def test_milestone_start_correction_before_project_start_is_rejected():
+    start = date(2026, 11, 14)
+    invalid = {
+        "milestones": [
+            {
+                "title": "Audience research",
+                "start_day": 3,
+                "end_day": 10,
+                "why": "Define the audience before preparing the campaign.",
+                "tasks": [
+                    {
+                        "title": "Define user personas",
+                        "day": 3,
+                        "duration_days": 4,
+                        "depends_on": [],
+                    }
+                ],
+            }
+        ]
+    }
+    model = ModelOutputs(invalid)
+
+    with pytest.raises(PlanValidationError, match="starts before the project start date") as exc:
+        generate_plan(
+            "Prepare a campus campaign",
+            "2026-11-24",
+            start_date=start.isoformat(),
+            client=model,
+            max_retries=0,
+        )
+
+    assert "increasing daily capacity or budget" not in str(exc.value)
+    assert "Nothing was saved" in str(exc.value)
+
+
 def test_plan_is_rejected_if_final_milestone_ends_before_deadline():
     start = date(2030, 1, 1)
     raw = {
