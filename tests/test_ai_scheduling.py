@@ -379,6 +379,88 @@ def test_task_outside_even_milestone_is_corrected_without_an_extra_model_call():
     ]
 
 
+def test_generated_dependency_dates_are_resequenced_and_revalidated():
+    raw = {
+        "milestones": [
+            {
+                "title": "Research and analysis",
+                "start_day": 1,
+                "end_day": 10,
+                "why": "Research before analyzing audience behavior.",
+                "tasks": [
+                    {
+                        "title": "Research competitor campaigns",
+                        "day": 9,
+                        "duration_days": 1,
+                        "depends_on": [],
+                    },
+                    {
+                        "title": "Analyze audience behavior trends",
+                        "day": 6,
+                        "duration_days": 2,
+                        "depends_on": ["Research competitor campaigns"],
+                    },
+                ],
+            }
+        ]
+    }
+    model = ModelOutputs(raw)
+    plan = generate_plan(
+        "Research and analyze audience behavior",
+        "2030-01-10",
+        start_date="2030-01-01",
+        client=model,
+    )
+    tasks = {task["title"]: task for task in plan["milestones"][0]["tasks"]}
+    prerequisite = tasks["Research competitor campaigns"]
+    dependent = tasks["Analyze audience behavior trends"]
+
+    assert len(model.requests) == 1
+    assert prerequisite["due_date"] == "2030-01-08"
+    assert dependent["due_date"] == "2030-01-10"
+    assert dependent["due_date"] > prerequisite["due_date"]
+    assert any(
+        item.get("reason") == "dependency"
+        for item in plan["automatic_corrections"]
+        if item["kind"] == "task_date"
+    )
+
+
+def test_dependency_chain_that_cannot_fit_even_milestone_is_rejected():
+    raw = {
+        "milestones": [
+            {
+                "title": "Sequential delivery",
+                "start_day": 1,
+                "end_day": 10,
+                "why": "Complete both required sequential tasks.",
+                "tasks": [
+                    {
+                        "title": "Build the full draft",
+                        "day": 6,
+                        "duration_days": 6,
+                        "depends_on": [],
+                    },
+                    {
+                        "title": "Review and submit the full draft",
+                        "day": 10,
+                        "duration_days": 5,
+                        "depends_on": ["Build the full draft"],
+                    },
+                ],
+            }
+        ]
+    }
+    with pytest.raises(PlanValidationError, match="Dependency chain.*cannot fit"):
+        generate_plan(
+            "Build then review a full draft",
+            "2030-01-10",
+            start_date="2030-01-01",
+            client=ModelOutputs(raw),
+            max_retries=0,
+        )
+
+
 def test_repeated_invalid_output_stops_without_inventing_a_schedule():
     bad = allocated_plan([11], date(2030, 1, 1))
     bad["milestones"][0]["tasks"][0]["duration_days"] = 11
