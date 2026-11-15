@@ -61,11 +61,12 @@
 - The separate availability/resource expander was removed from project creation; the planner still validates structured constraints supplied by other callers.
 - Ordinary plans no longer request verbose per-day work allocations; those allocations remain required when availability or daily-capacity constraints need validation, reducing output size and generation time for typical plans.
 - If Ollama reports that a plan was truncated by its output-token limit, the retry raises that limit for the retry only; successful first responses keep their original token budget.
+- Task-span repair prompts now state the inclusive start-date formula explicitly, and repeated task/milestone boundary failures report relevant date and duration fixes instead of unrelated capacity or budget alternatives.
 - Generated Python/test caches and local SQLite files are excluded from Git; no saved database or project data was deleted or migrated.
 
 ## Testing outcomes
 
-- Full regression suite: **197 passed**, with **10 subtests passed**.
+- Full regression suite: **204 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
 - `ruff check .`: passed.
 - `ruff format --check .`: passed.
