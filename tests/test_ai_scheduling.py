@@ -83,7 +83,7 @@ def test_long_window_allows_early_task_finish_when_final_milestone_covers_deadli
     assert plan["milestones"][-1]["due_date"] == deadline.isoformat()
 
 
-def test_plan_retries_when_final_milestone_does_not_reach_project_deadline():
+def test_short_model_milestone_window_is_evenly_extended_to_deadline():
     start = date(2026, 11, 30)
     deadline = date(2027, 1, 27)
 
@@ -109,7 +109,7 @@ def test_plan_retries_when_final_milestone_does_not_reach_project_deadline():
             ]
         }
 
-    model = ModelOutputs(schedule(53), schedule(59))
+    model = ModelOutputs(schedule(53))
     plan = generate_plan(
         "Complete final review and handoff",
         deadline.isoformat(),
@@ -117,20 +117,27 @@ def test_plan_retries_when_final_milestone_does_not_reach_project_deadline():
         client=model,
     )
 
-    assert len(model.requests) == 2
-    assert "final milestone ends on 2027-01-21" in model.requests[1]["messages"][-1]["content"]
+    assert len(model.requests) == 1
     assert plan["planned_completion_date"] == (start + timedelta(days=52)).isoformat()
     assert plan["milestones"][-1]["due_date"] == deadline.isoformat()
+    assert plan["milestones"][-1]["start_date"] == start.isoformat()
 
 
-def test_plan_corrects_inclusive_task_span_and_revalidates_milestone_start():
+def test_task_span_is_shifted_into_even_milestone_without_changing_duration():
     start = date(2026, 11, 12)
     deadline = date(2026, 11, 21)
     invalid = {
         "milestones": [
             {
+                "title": "Setup",
+                "start_day": 1,
+                "end_day": 5,
+                "why": "Prepare the project.",
+                "tasks": [{"title": "Confirm scope", "day": 3}],
+            },
+            {
                 "title": "Audience research",
-                "start_day": 3,
+                "start_day": 6,
                 "end_day": 10,
                 "why": "Define the audience before preparing the campaign.",
                 "tasks": [
@@ -142,7 +149,7 @@ def test_plan_corrects_inclusive_task_span_and_revalidates_milestone_start():
                         "estimated_minutes": 90,
                     }
                 ],
-            }
+            },
         ]
     }
     model = ModelOutputs(invalid)
@@ -154,21 +161,16 @@ def test_plan_corrects_inclusive_task_span_and_revalidates_milestone_start():
         client=model,
     )
 
-    task = plan["milestones"][0]["tasks"][0]
+    task = plan["milestones"][1]["tasks"][0]
     assert len(model.requests) == 1
     assert task["duration_days"] == 3
-    assert task["due_date"] == "2026-11-15"
-    assert plan["milestones"][0]["start_date"] == "2026-11-13"
-    assert plan["automatic_corrections"] == [
-        {
-            "milestone": "Audience research",
-            "old_start": "2026-11-14",
-            "new_start": "2026-11-13",
-        }
-    ]
+    assert task["due_date"] == "2026-11-19"
+    assert plan["milestones"][1]["start_date"] == "2026-11-17"
+    assert plan["milestones"][1]["due_date"] == "2026-11-21"
+    assert any(c["kind"] == "task_date" for c in plan["automatic_corrections"])
 
 
-def test_milestone_start_correction_before_project_start_is_rejected():
+def test_even_milestone_partition_stays_inside_project_start_and_deadline():
     start = date(2026, 11, 14)
     invalid = {
         "milestones": [
@@ -190,20 +192,18 @@ def test_milestone_start_correction_before_project_start_is_rejected():
     }
     model = ModelOutputs(invalid)
 
-    with pytest.raises(PlanValidationError, match="starts before the project start date") as exc:
-        generate_plan(
-            "Prepare a campus campaign",
-            "2026-11-24",
-            start_date=start.isoformat(),
-            client=model,
-            max_retries=0,
-        )
-
-    assert "increasing daily capacity or budget" not in str(exc.value)
-    assert "Nothing was saved" in str(exc.value)
+    plan = generate_plan(
+        "Prepare a campus campaign",
+        "2026-11-24",
+        start_date=start.isoformat(),
+        client=model,
+        max_retries=0,
+    )
+    assert plan["milestones"][0]["start_date"] == start.isoformat()
+    assert plan["milestones"][-1]["due_date"] == "2026-11-24"
 
 
-def test_plan_is_rejected_if_final_milestone_ends_before_deadline():
+def test_final_milestone_is_assigned_through_deadline_even_if_model_ends_early():
     start = date(2030, 1, 1)
     raw = {
         "milestones": [
@@ -226,16 +226,15 @@ def test_plan_is_rejected_if_final_milestone_ends_before_deadline():
         ]
     }
 
-    with pytest.raises(
-        PlanValidationError, match="final milestone ends.*before the selected project deadline"
-    ):
-        generate_plan(
-            "Complete final handoff",
-            "2030-01-10",
-            start_date=start.isoformat(),
-            client=ModelOutputs(raw),
-            max_retries=0,
-        )
+    plan = generate_plan(
+        "Complete final handoff",
+        "2030-01-10",
+        start_date=start.isoformat(),
+        client=ModelOutputs(raw),
+        max_retries=0,
+    )
+    assert plan["milestones"][-1]["due_date"] == "2030-01-10"
+    assert plan["planned_completion_date"] == "2030-01-09"
 
 
 def test_truncated_plan_retries_with_a_larger_output_budget():
@@ -306,7 +305,7 @@ def test_repeated_output_truncation_returns_a_specific_actionable_message():
 
 
 @pytest.mark.parametrize("lengths", [[3, 2, 1, 4], [5, 3, 2], [1, 9], [10]])
-def test_model_choices_are_preserved_without_count_or_duration_template(lengths):
+def test_milestones_are_split_evenly_across_inclusive_project_window(lengths):
     start = date(2030, 1, 1)
     raw = allocated_plan(lengths, start, "2030-01-10")
     original = deepcopy(raw)
@@ -323,48 +322,66 @@ def test_model_choices_are_preserved_without_count_or_duration_template(lengths)
     assert "selected target as the hard project deadline" in prompt
     assert "actual tasks may finish earlier" in prompt
     assert "schedule the final required task within the last 10%" not in prompt
-    assert "the final milestone must end exactly on that date" in prompt
+    assert "divides the inclusive project date range evenly" in prompt
     assert len(plan["milestones"]) == len(lengths)
-    for expected, actual in zip(raw["milestones"], plan["milestones"]):
-        assert actual["start_date"] == expected["start_date"]
-        assert actual["due_date"] == expected["due_date"]
-        assert actual["rationale"] == expected["rationale"]
+    assert plan["milestones"][0]["start_date"] == "2030-01-01"
+    assert plan["milestones"][-1]["due_date"] == "2030-01-10"
+    lengths_in_days = [
+        (date.fromisoformat(m["due_date"]) - date.fromisoformat(m["start_date"])).days + 1
+        for m in plan["milestones"]
+    ]
+    assert max(lengths_in_days) - min(lengths_in_days) <= 1
+    for milestone in plan["milestones"]:
+        for task in milestone["tasks"]:
+            task_end = date.fromisoformat(task["due_date"])
+            task_start = task_end - timedelta(days=task["duration_days"] - 1)
+            assert task_start >= date.fromisoformat(milestone["start_date"])
+            assert task_end <= date.fromisoformat(milestone["due_date"])
     assert raw == original
 
 
-@pytest.mark.parametrize("lengths", [[3, 2, 1, 5], [5, 3, 2, 1]])
-def test_justified_overlap_is_not_rescaled_to_equal_or_sequential_days(lengths):
-    plan = allocated_plan(lengths, date(2030, 1, 1))
-    last = plan["milestones"][-1]
-    last["start_date"] = (date(2030, 1, 10) - timedelta(days=lengths[-1] - 1)).isoformat()
-    last["due_date"] = "2030-01-10"
-    last["tasks"][0]["due_date"] = last["due_date"]
-    last["rationale"] = "Independent production overlaps the final review day."
+def test_independent_overlapping_tasks_are_kept_inside_even_milestone_window():
+    plan = {
+        "milestones": [
+            {
+                "title": "Production",
+                "start_date": "2030-01-01",
+                "due_date": "2030-01-10",
+                "rationale": "Independent workstreams can overlap.",
+                "tasks": [
+                    {"title": "Draft copy", "due_date": "2030-01-06", "duration_days": 4},
+                    {"title": "Create visuals", "due_date": "2030-01-07", "duration_days": 4},
+                ],
+            }
+        ]
+    }
     model = ModelOutputs(plan)
     result = generate_plan(
         "Ship overlapping workstreams", "2030-01-10", start_date="2030-01-01", client=model
     )
-    assert [(p["start_date"], p["due_date"]) for p in result["milestones"]] == [
-        (p["start_date"], p["due_date"]) for p in plan["milestones"]
-    ]
+    tasks = result["milestones"][0]["tasks"]
+    assert tasks[0]["due_date"] == "2030-01-06"
+    assert tasks[1]["due_date"] == "2030-01-07"
 
 
-def test_inconsistent_dates_are_corrected_by_a_second_model_output_not_python():
+def test_task_outside_even_milestone_is_corrected_without_an_extra_model_call():
     bad = allocated_plan([3, 2, 1, 4], date(2030, 1, 1))
     bad["milestones"][0]["tasks"][0]["due_date"] = "2030-01-04"
-    corrected = allocated_plan([6, 4], date(2030, 1, 1), "2030-01-10")
-    model = ModelOutputs(bad, corrected)
+    model = ModelOutputs(bad)
     result = generate_plan("Ship", "2030-01-10", start_date="2030-01-01", client=model)
-    assert len(model.requests) == 2
-    correction = model.requests[1]["messages"][-1]["content"]
-    assert "after its milestone" in correction
-    assert "2030-01-04" in correction and "2030-01-03" in correction
-    assert [p["due_date"] for p in result["milestones"]] == ["2030-01-06", "2030-01-10"]
-    assert len(result["milestones"]) == 2
+    assert len(model.requests) == 1
+    assert result["milestones"][0]["tasks"][0]["due_date"] == "2030-01-03"
+    assert [p["due_date"] for p in result["milestones"]] == [
+        "2030-01-03",
+        "2030-01-06",
+        "2030-01-08",
+        "2030-01-10",
+    ]
 
 
 def test_repeated_invalid_output_stops_without_inventing_a_schedule():
     bad = allocated_plan([11], date(2030, 1, 1))
+    bad["milestones"][0]["tasks"][0]["duration_days"] = 11
     model = ModelOutputs(bad, bad)
     with pytest.raises(PlanValidationError, match="after 2 attempt"):
         generate_plan("Ship", "2030-01-10", start_date="2030-01-01", client=model)
@@ -462,7 +479,7 @@ def test_ui_reviews_and_saves_the_user_period_and_model_chosen_ranges(tmp_path, 
     assert not run_app().exception
 
 
-def test_compact_model_offsets_become_exact_dates_without_changing_allocation():
+def test_compact_model_offsets_become_even_milestone_windows():
     wire = {
         "milestones": [
             {
@@ -494,9 +511,9 @@ def test_compact_model_offsets_become_exact_dates_without_changing_allocation():
     model = ModelOutputs(wire)
     plan = generate_plan("Ship", "2030-01-10", start_date="2030-01-01", client=model)
     assert [(p["start_date"], p["due_date"]) for p in plan["milestones"]] == [
-        ("2030-01-01", "2030-01-03"),
-        ("2030-01-04", "2030-01-08"),
-        ("2030-01-09", "2030-01-10"),
+        ("2030-01-01", "2030-01-04"),
+        ("2030-01-05", "2030-01-07"),
+        ("2030-01-08", "2030-01-10"),
     ]
     assert len(plan["milestones"][1]["tasks"]) == 2
     schema = model.requests[0]["format"]["properties"]["milestones"]["items"]["properties"]
@@ -626,9 +643,11 @@ def test_selected_detail_controls_count_bounds_and_output_room(level, count, low
     assert model.requests[0]["options"]["num_predict"] == tokens
     assert PLAN_SCHEMA["properties"]["milestones"]["minItems"] == 1
     assert "maxItems" not in PLAN_SCHEMA["properties"]["milestones"]
-    assert [p["due_date"] for p in result["milestones"]] == [
-        p["due_date"] for p in raw["milestones"]
+    spans = [
+        (date.fromisoformat(p["due_date"]) - date.fromisoformat(p["start_date"])).days + 1
+        for p in result["milestones"]
     ]
+    assert max(spans) - min(spans) <= 1
 
 
 def test_detail_count_mismatch_is_corrected_by_the_ai_not_padded_by_python():
