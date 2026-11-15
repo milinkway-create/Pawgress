@@ -44,8 +44,8 @@ class ModelOutputs:
         return {"role": "assistant", "content": json.dumps(self.plans.pop(0))}
 
 
-def test_long_window_compressed_schedule_is_rejected_and_retried_near_selected_deadline():
-    start = date(2026, 11, 27)
+def test_long_window_allows_early_task_finish_when_final_milestone_covers_deadline():
+    start = date(2026, 11, 1)
     deadline = date(2027, 1, 14)
 
     def schedule(task_day, milestone_day):
@@ -68,7 +68,9 @@ def test_long_window_compressed_schedule_is_rejected_and_retried_near_selected_d
             ]
         }
 
-    model = ModelOutputs(schedule(5, 5), schedule(46, 49))
+    # Last real work finishes 53 days before the deadline; the final milestone
+    # still covers the selected target date.
+    model = ModelOutputs(schedule(22, 75))
     plan = generate_plan(
         "Prepare a campaign report",
         deadline.isoformat(),
@@ -76,12 +78,8 @@ def test_long_window_compressed_schedule_is_rejected_and_retried_near_selected_d
         client=model,
     )
 
-    assert len(model.requests) == 2
-    assert (
-        "finishes 44 days before the selected target"
-        in model.requests[1]["messages"][-1]["content"]
-    )
-    assert plan["planned_completion_date"] == (start + timedelta(days=45)).isoformat()
+    assert len(model.requests) == 1
+    assert plan["planned_completion_date"] == "2026-11-22"
     assert plan["milestones"][-1]["due_date"] == deadline.isoformat()
 
 
@@ -322,9 +320,10 @@ def test_model_choices_are_preserved_without_count_or_duration_template(lengths)
         in model.requests[0]["messages"][0]["content"]
     )
     prompt = model.requests[0]["messages"][0]["content"].lower()
-    assert "treat the selected target date as the intended project completion date" in prompt
-    assert "schedule the final required task within the last 10% of the window" in prompt
-    assert "the final milestone must end exactly on the project deadline" in prompt
+    assert "selected target as the hard project deadline" in prompt
+    assert "actual tasks may finish earlier" in prompt
+    assert "schedule the final required task within the last 10%" not in prompt
+    assert "the final milestone must end exactly on that date" in prompt
     assert len(plan["milestones"]) == len(lengths)
     for expected, actual in zip(raw["milestones"], plan["milestones"]):
         assert actual["start_date"] == expected["start_date"]
