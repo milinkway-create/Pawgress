@@ -58,6 +58,9 @@
 - The welcome screen shows its getting-started steps as a permanent announcement beside dog and cat artwork instead of hiding instructions in a dropdown.
 - Active and archived projects appear in compact two-column cards with colored project headings and distinct active/archive labels.
 - For date windows longer than 30 days, plan generation now rejects schedules that finish outside the final 10% (up to seven days) and asks the model to reallocate existing work without adding filler; shorter windows retain their existing early-finish behavior.
+- The separate availability/resource expander was removed from project creation; the planner still validates structured constraints supplied by other callers.
+- Ordinary plans no longer request verbose per-day work allocations; those allocations remain required when availability or daily-capacity constraints need validation, reducing output size and generation time for typical plans.
+- If Ollama reports that a plan was truncated by its output-token limit, the retry raises that limit for the retry only; successful first responses keep their original token budget.
 - Generated Python/test caches and local SQLite files are excluded from Git; no saved database or project data was deleted or migrated.
 
 ## Testing outcomes

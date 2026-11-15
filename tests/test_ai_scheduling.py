@@ -160,6 +160,73 @@ def test_plan_is_rejected_if_final_milestone_ends_before_deadline():
         )
 
 
+def test_truncated_plan_retries_with_a_larger_output_budget():
+    start = date(2030, 1, 1)
+    plan = {
+        "milestones": [
+            {
+                "title": "Final delivery",
+                "start_day": 1,
+                "end_day": 10,
+                "why": "Prepare and deliver the requested output.",
+                "tasks": [
+                    {
+                        "title": "Deliver final output",
+                        "day": 8,
+                        "duration_days": 1,
+                        "depends_on": [],
+                        "estimated_minutes": 60,
+                    }
+                ],
+            }
+        ]
+    }
+
+    class TruncatedClient:
+        def __init__(self):
+            self.requests = []
+            self.last_metrics = {}
+
+        def chat(self, **kwargs):
+            self.requests.append(deepcopy(kwargs))
+            if len(self.requests) == 1:
+                self.last_metrics = {"done_reason": "length"}
+                return {"content": "{"}
+            self.last_metrics = {"done_reason": "stop"}
+            return {"content": json.dumps(plan)}
+
+    client = TruncatedClient()
+    result = generate_plan(
+        "Deliver the final output",
+        "2030-01-10",
+        start_date=start.isoformat(),
+        client=client,
+    )
+
+    assert len(client.requests) == 2
+    assert client.requests[0]["options"]["num_predict"] == 1536
+    assert client.requests[1]["options"]["num_predict"] == 2560
+    assert result["milestones"][-1]["due_date"] == "2030-01-10"
+
+
+def test_repeated_output_truncation_returns_a_specific_actionable_message():
+    class AlwaysTruncated:
+        last_metrics = {"done_reason": "length"}
+
+        def chat(self, **kwargs):
+            return {"content": "{"}
+
+    with pytest.raises(PlanValidationError, match=r"expanded output limit \(2560 tokens\)") as exc:
+        generate_plan(
+            "Prepare a very detailed project plan",
+            "2030-01-10",
+            start_date="2030-01-01",
+            client=AlwaysTruncated(),
+        )
+    assert "increasing available time or budget" not in str(exc.value)
+    assert "No project data was saved" in str(exc.value)
+
+
 @pytest.mark.parametrize("lengths", [[3, 2, 1, 4], [5, 3, 2], [1, 9], [10]])
 def test_model_choices_are_preserved_without_count_or_duration_template(lengths):
     start = date(2030, 1, 1)
@@ -403,6 +470,30 @@ def test_long_date_window_keeps_the_final_target_date_available_across_year_boun
     assert "available_days=59" in prompt
     assert plan["planned_completion_date"] == deadline.isoformat()
     assert plan["milestones"][0]["due_date"] == deadline.isoformat()
+
+
+def test_daily_work_output_is_requested_only_when_time_constraints_need_it():
+    from pawgress.planner import _model_schema
+
+    default_schema = _model_schema(10)
+    default_task = default_schema["properties"]["milestones"]["items"]["properties"]["tasks"][
+        "items"
+    ]
+    assert "daily_work" not in default_task["properties"]
+    assert "daily_work" not in default_task["required"]
+
+    capacity_schema = _model_schema(10, constraints={"daily_capacity_minutes": 120})
+    capacity_task = capacity_schema["properties"]["milestones"]["items"]["properties"]["tasks"][
+        "items"
+    ]
+    assert "daily_work" in capacity_task["properties"]
+    assert "daily_work" in capacity_task["required"]
+    assert capacity_task["properties"]["daily_work"]["items"]["properties"]["day"]["maximum"] == 10
+
+    budget_schema = _model_schema(10, constraints={"budget_amount": 100})
+    budget_task = budget_schema["properties"]["milestones"]["items"]["properties"]["tasks"]["items"]
+    assert "estimated_cost" in budget_task["required"]
+    assert "daily_work" not in budget_task["properties"]
 
 
 @pytest.mark.parametrize("day", [0, 11, True, 2.5])

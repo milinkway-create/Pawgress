@@ -275,41 +275,6 @@ def goal_form() -> None:
                 format="YYYY-MM-DD",
                 key="goal_deadline",
             )
-            with st.expander("Availability and resource limits"):
-                unavailable_text = st.text_input(
-                    "Unavailable or booked dates",
-                    placeholder="YYYY-MM-DD, YYYY-MM-DD",
-                    help="Enter exact dates separated by commas. These dates will not receive planned work.",
-                    key="goal_unavailable_dates",
-                )
-                weekdays = st.multiselect(
-                    "Available weekdays",
-                    options=list(range(7)),
-                    default=list(range(7)),
-                    format_func=lambda day: WEEKDAYS[day],
-                    key="goal_available_weekdays",
-                )
-                daily_hours = st.number_input(
-                    "Maximum work per day in hours (0 = no limit)",
-                    min_value=0.0,
-                    max_value=24.0,
-                    value=0.0,
-                    step=0.5,
-                    key="goal_daily_hours",
-                )
-                use_budget = st.checkbox("Set a budget limit", key="goal_use_budget")
-                budget_amount = st.number_input(
-                    "Budget amount",
-                    min_value=0.0,
-                    value=0.0,
-                    step=50.0,
-                    key="goal_budget_amount",
-                )
-                budget_currency = st.selectbox(
-                    "Budget currency",
-                    ["USD", "EUR", "GBP", "JPY", "CNY"],
-                    key="goal_budget_currency",
-                )
             submitted = st.form_submit_button(
                 "Generate plan", type="primary", icon=":material/auto_awesome:"
             )
@@ -322,18 +287,6 @@ def goal_form() -> None:
             else:
                 settings = preferences()
                 try:
-                    unavailable_dates = [
-                        value.strip() for value in unavailable_text.split(",") if value.strip()
-                    ]
-                    constraints = {
-                        "unavailable_dates": unavailable_dates,
-                        "available_weekdays": weekdays,
-                        "daily_capacity_minutes": int(round(daily_hours * 60))
-                        if daily_hours > 0
-                        else None,
-                        "budget_amount": budget_amount if use_budget else None,
-                        "budget_currency": budget_currency,
-                    }
                     with st.status("Preparing your local model…", expanded=False) as progress:
                         last_update = [0.0]
 
@@ -361,7 +314,6 @@ def goal_form() -> None:
                             start_date=start.isoformat(),
                             on_progress=report,
                             milestone_detail=milestone_detail,
-                            constraints=constraints,
                         )
                         progress.update(label="Plan ready to review", state="complete")
                     st.session_state.draft = {
@@ -372,7 +324,7 @@ def goal_form() -> None:
                         "plan": plan,
                         "source": "ai",
                         "milestone_detail": milestone_detail,
-                        "constraints": plan.get("applied_constraints", constraints),
+                        "constraints": plan.get("applied_constraints", {}),
                         "token": uuid4().hex,
                         "pet_type": st.session_state.setup_pet_type,
                         "pet_name": st.session_state.setup_pet_name.strip() or random_pet_name(),

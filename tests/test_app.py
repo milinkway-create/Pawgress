@@ -581,7 +581,6 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
             "duration_days",
             "depends_on",
             "estimated_minutes",
-            "daily_work",
         ]
 
 
@@ -1076,6 +1075,19 @@ def test_daily_capacity_and_budget_constraints_are_hard_limits():
             require_schedule=True,
             constraints={"budget_amount": 100, "budget_currency": "USD"},
         )
+
+    budget_only = _feasible_wire_plan(start)
+    for task in budget_only["milestones"][0]["tasks"]:
+        task.pop("daily_work")
+        task["estimated_cost"] = 20
+    accepted = planner.validate_plan(
+        planner._calendar_model_plan(budget_only, start, 7),
+        (start + timedelta(days=6)).isoformat(),
+        start_date=start,
+        require_schedule=True,
+        constraints={"budget_amount": 100, "budget_currency": "USD"},
+    )
+    assert len(accepted["milestones"][0]["tasks"]) == 2
 
 
 def test_explicit_goal_budget_is_extracted_and_estimates_must_fit():
