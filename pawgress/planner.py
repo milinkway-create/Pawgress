@@ -17,8 +17,8 @@ class PlanValidationError(ValueError):
     """Model output cannot safely become a project plan."""
 
 
-# Compact wire format: the AI selects inclusive project-day offsets, not Python.
-# Calendar dates are derived only after generation; the stored plan stays unchanged.
+# Compact wire format: the AI selects task offsets; milestone windows are assigned in Python.
+# Calendar dates are derived only after generation.
 PLAN_SCHEMA = {
     "type": "object",
     "required": ["milestones"],
@@ -30,11 +30,9 @@ PLAN_SCHEMA = {
             "minItems": 1,
             "items": {
                 "type": "object",
-                "required": ["title", "start_day", "end_day", "why", "tasks"],
+                "required": ["title", "why", "tasks"],
                 "properties": {
                     "title": {"type": "string", "minLength": 1, "maxLength": 80},
-                    "start_day": {"type": "integer", "minimum": 1},
-                    "end_day": {"type": "integer", "minimum": 1},
                     "why": {"type": "string", "minLength": 1, "maxLength": 100},
                     "tasks": {
                         "type": "array",
@@ -79,10 +77,9 @@ PLANNING_PROMPT = (
     "You are a practical goal-specific project planner. Return compact JSON only. "
     "Choose milestone count within the requested detail preference, and choose tasks and realistic "
     "durations from the work and dependencies. The application will divide the project calendar evenly across milestones. Use only essential tasks and brief action titles. "
-    "Project days are inclusive: start_day=1,end_day=3 means three days. "
-    "All days must be within 1..available_days; task.day is the inclusive finish day and "
-    "duration_days gives its inclusive work span. A task's start is task.day - duration_days + 1; "
-    "keep that start on or after milestone.start_day and its finish on or before milestone.end_day. "
+    "Project days are inclusive. Task day is its inclusive finish day and duration_days gives its "
+    "inclusive work span. The application divides the project window evenly across your milestones. "
+    "Keep tasks within their milestone's portion of the project; their start is task.day - duration_days + 1. "
     "List exact prerequisite task titles in depends_on; dependent work starts after every "
     "prerequisite finishes. Link post-event, post-release, review, handoff and closure work "
     "to its triggering task. Independent tasks may overlap. Treat the selected target as the hard "
@@ -181,8 +178,6 @@ def _model_schema(window_days, milestone_detail="auto", constraints=None):
             required.append("daily_work")
     else:
         task["properties"].pop("daily_work", None)
-    for key in ("start_day", "end_day"):
-        phase[key]["maximum"] = window_days
     phase["tasks"]["items"]["properties"]["day"]["maximum"] = window_days
     if daily_work_required:
         task["properties"]["daily_work"]["items"]["properties"]["day"]["maximum"] = window_days
@@ -192,7 +187,7 @@ def _model_schema(window_days, milestone_detail="auto", constraints=None):
 
 
 def _calendar_model_plan(raw, start_day, window_days):
-    """Translate AI-picked day numbers exactly; never split, clamp or rebalance."""
+    """Translate task day numbers; evenly assigned milestone windows are applied afterward."""
     if not isinstance(raw, dict):
         raise PlanValidationError("Plan must be a JSON object.")
     if raw.get("feasible") is False:
@@ -240,11 +235,22 @@ def _calendar_model_plan(raw, start_day, window_days):
                     ],
                 }
             )
+        phase_dates = {}
+        has_start = "start_day" in phase
+        has_end = "end_day" in phase
+        if has_start != has_end:
+            raise PlanValidationError(
+                "A milestone must provide both start_day and end_day, or neither."
+            )
+        if has_start:
+            phase_dates = {
+                "start_date": iso(phase["start_day"]),
+                "due_date": iso(phase["end_day"]),
+            }
         phases.append(
             {
                 "title": phase.get("title"),
-                "start_date": iso(phase.get("start_day")),
-                "due_date": iso(phase.get("end_day")),
+                **phase_dates,
                 "rationale": phase.get("why"),
                 "tasks": tasks,
             }
@@ -641,7 +647,8 @@ def generate_plan(
         f"Goal: {clean_goal}\nProject start date: {start_day.isoformat()}"
         f"\nProject deadline: {deadline_day.isoformat()}"
         f"\nAvailable calendar days (both endpoints included): {window_days}. "
-        f"available_days={window_days}; choose each start_day, end_day and task day within 1..{window_days}."
+        f"available_days={window_days}; choose each task day within 1..{window_days}. "
+        "Milestone start and end dates are assigned evenly by the application."
         f"\nHard constraints (must not be relaxed): {json.dumps(constraint_summary)}."
         f"\nMilestone detail preference: {preference['instruction']} "
         "Each milestone must be distinct and useful; no duplicate stages, repeated tasks, filler, or unnecessary deliverables. "
@@ -728,7 +735,7 @@ def generate_plan(
                 + (
                     f"\nPrevious attempt failed: {error} Return a complete corrected compact plan. "
                     "For every task, recompute its inclusive start as task.day - duration_days + 1. "
-                    "It must be on or after its milestone start_day, and task.day must be on or before milestone end_day. "
+                    "The application assigns equal milestone windows and may shift a task due date only enough to fit its existing duration. "
                     "Correct the task dates or dependencies that caused the error, then recheck the full schedule. "
                     "The application assigns evenly divided milestone windows, so fit each task inside its milestone without changing task duration estimates."
                 ),
