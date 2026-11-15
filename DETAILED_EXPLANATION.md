@@ -50,6 +50,7 @@
 - Product Python modules now live in the `pawgress/` package; the root launcher, database path, fixture path, imports, and tests were updated to match.
 - The original logo is displayed unchanged; the generated cat shares the dog scene, reward overlays, reactions, and reduced-motion behavior, while house levels style the pet panel and a one-time decoration purchase reveals the full cartoon toy set.
 - Toy ball and house upgrade costs rise by level; the toy collection is a single purchase that reveals all three toys together, with old saved decoration levels still treated as unlocked.
+- The pet-house panel now shows the live treat balance, earned/spent totals, reward rules, unlock progress, and visual previews/costs for room upgrades; house levels add a shelf, bunting, and wall lamp to the scene.
 - The sidebar spacing, project selector, section navigation, and chat panel follow the supplied pre-PR16 layout reference.
 - Task controls were simplified to individual edit/delete actions, four status choices, task search, and sorting by due date or status; the bulk-selection interface was removed.
 - Task status can now be changed directly in the row; only task detail editing and deletion are inside the expandable task section.
@@ -70,7 +71,7 @@
 
 ## Testing outcomes
 
-- Full regression suite: **207 passed**, with **10 subtests passed**.
+- Full regression suite: **208 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
 - `ruff check .`: passed.
 - `ruff format --check .`: passed.
