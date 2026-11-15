@@ -1,4 +1,4 @@
-"""Model-selected phase counts/ranges survive generation, review and persistence."""
+"""AI-selected milestone counts receive even date ranges and validated task dates."""
 
 import json
 import sqlite3
@@ -439,7 +439,7 @@ def test_existing_database_is_upgraded_without_fabricating_legacy_ranges(tmp_pat
         assert len(Workspace(path).list_projects()) == 1
 
 
-def test_ui_reviews_and_saves_the_user_period_and_model_chosen_ranges(tmp_path, monkeypatch):
+def test_ui_reviews_and_saves_the_user_period_and_generated_ranges(tmp_path, monkeypatch):
     from pawgress import app as pawgress_app
 
     path = tmp_path / "adaptive.sqlite3"
@@ -517,7 +517,8 @@ def test_compact_model_offsets_become_even_milestone_windows():
     ]
     assert len(plan["milestones"][1]["tasks"]) == 2
     schema = model.requests[0]["format"]["properties"]["milestones"]["items"]["properties"]
-    assert schema["start_day"]["maximum"] == 10
+    assert "start_day" not in schema
+    assert "end_day" not in schema
     assert schema["tasks"]["items"]["properties"]["day"]["maximum"] == 10
 
 
