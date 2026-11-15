@@ -616,6 +616,7 @@ def test_focus_ui_status_choice_updates_the_task_list(workspace, choice, expecte
     button(app, "Pause focus").click().run()
     assert not app.exception
     assert workspace.active_focus()["paused"]
+    assert any("Paused time is excluded" in item.value for item in app.info)
     button(app, "Resume focus").click().run()
     assert not workspace.active_focus()["paused"]
     button(app, "End focus session").click().run()
@@ -1002,7 +1003,7 @@ def test_generation_revalidates_automatic_correction_until_valid():
     assert tasks[1]["due_date"] == (start + timedelta(days=3)).isoformat()
 
 
-def test_plan_review_explains_even_milestone_date_correction(workspace):
+def test_plan_review_hides_verbose_automatic_date_correction_log(workspace):
     start = date.today() + timedelta(days=2)
     task_due = start + timedelta(days=3)
     deadline = start + timedelta(days=10)
@@ -1049,8 +1050,9 @@ def test_plan_review_explains_even_milestone_date_correction(workspace):
     app.run()
 
     assert not app.exception
-    assert any("evenly scheduled" in item.value for item in app.info)
-    assert any("Review these dates before saving" in item.value for item in app.info)
+    assert not any(
+        "evenly scheduled" in item.value or "due date moved" in item.value for item in app.info
+    )
 
 
 def _feasible_wire_plan(start, *, first_day=1, second_day=2, first_minutes=60, second_minutes=60):
