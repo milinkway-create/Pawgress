@@ -93,9 +93,17 @@ def render_focus_panel(project_id: int, hooks: FocusUIHooks) -> None:
         with st.container(key="focus_panel"):
             pet_name = snapshot["pet"]["name"]
             st.subheader(f"Focus with {pet_name}")
-            st.caption(
-                "Choose one unfinished task, then start. Pause or end when ready; ending saves "
-                "actual focus time but never completes the task automatically."
+            st.info(
+                "**How a focus session works**\n\n"
+                "1. Choose a task; the saved session is linked to that task.\n"
+                "2. Start the timer. The target is a countdown, not recorded time; it keeps counting "
+                "after zero until you end the session.\n"
+                "3. Pause or resume whenever you need. Paused time is excluded from the saved duration.\n"
+                "4. End the session to save its actual active duration. Your pet celebrates, but the "
+                "task is not marked complete automatically.\n"
+                "5. Choose Leave unchanged, In Progress, or Completed, then save. The same task's "
+                "Status field in the task list below updates to your choice.\n\n"
+                "The timer keeps running if you navigate between project sections."
             )
             if active:
                 if active["project_id"] != project_id:
