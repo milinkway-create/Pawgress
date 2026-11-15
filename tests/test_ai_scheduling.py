@@ -12,7 +12,7 @@ from pawgress.ui_backend import Workspace
 from tests.helpers import button, run_app
 
 
-def allocated_plan(lengths, start):
+def allocated_plan(lengths, start, deadline=None):
     phases = []
     current = start
     for index, days in enumerate(lengths):
@@ -29,6 +29,8 @@ def allocated_plan(lengths, start):
             }
         )
         current = end + timedelta(days=1)
+    if deadline is not None:
+        phases[-1]["due_date"] = date.fromisoformat(str(deadline)).isoformat()
     return {"milestones": phases}
 
 
@@ -46,13 +48,13 @@ def test_long_window_compressed_schedule_is_rejected_and_retried_near_selected_d
     start = date(2026, 11, 27)
     deadline = date(2027, 1, 14)
 
-    def schedule(task_day):
+    def schedule(task_day, milestone_day):
         return {
             "milestones": [
                 {
                     "title": "Campaign delivery",
                     "start_day": 1,
-                    "end_day": task_day,
+                    "end_day": milestone_day,
                     "why": "Complete the campaign work and final report.",
                     "tasks": [
                         {
@@ -66,7 +68,7 @@ def test_long_window_compressed_schedule_is_rejected_and_retried_near_selected_d
             ]
         }
 
-    model = ModelOutputs(schedule(5), schedule(46))
+    model = ModelOutputs(schedule(5, 5), schedule(46, 49))
     plan = generate_plan(
         "Prepare a campaign report",
         deadline.isoformat(),
@@ -80,12 +82,88 @@ def test_long_window_compressed_schedule_is_rejected_and_retried_near_selected_d
         in model.requests[1]["messages"][-1]["content"]
     )
     assert plan["planned_completion_date"] == (start + timedelta(days=45)).isoformat()
+    assert plan["milestones"][-1]["due_date"] == deadline.isoformat()
+
+
+def test_plan_retries_when_final_milestone_does_not_reach_project_deadline():
+    start = date(2026, 11, 30)
+    deadline = date(2027, 1, 27)
+
+    def schedule(milestone_day):
+        return {
+            "milestones": [
+                {
+                    "title": "Final review and handoff",
+                    "start_day": 53,
+                    "end_day": milestone_day,
+                    "why": "Complete review and deliver the final handoff.",
+                    "tasks": [
+                        {
+                            "title": "Complete final review",
+                            "day": 53,
+                            "duration_days": 1,
+                            "depends_on": [],
+                            "estimated_minutes": 60,
+                            "daily_work": [{"day": 53, "minutes": 60}],
+                        }
+                    ],
+                }
+            ]
+        }
+
+    model = ModelOutputs(schedule(53), schedule(59))
+    plan = generate_plan(
+        "Complete final review and handoff",
+        deadline.isoformat(),
+        start_date=start.isoformat(),
+        client=model,
+    )
+
+    assert len(model.requests) == 2
+    assert "final milestone ends on 2027-01-21" in model.requests[1]["messages"][-1]["content"]
+    assert plan["planned_completion_date"] == (start + timedelta(days=52)).isoformat()
+    assert plan["milestones"][-1]["due_date"] == deadline.isoformat()
+
+
+def test_plan_is_rejected_if_final_milestone_ends_before_deadline():
+    start = date(2030, 1, 1)
+    raw = {
+        "milestones": [
+            {
+                "title": "Final handoff",
+                "start_day": 1,
+                "end_day": 9,
+                "why": "Review and hand off the final work.",
+                "tasks": [
+                    {
+                        "title": "Deliver final files",
+                        "day": 9,
+                        "duration_days": 1,
+                        "depends_on": [],
+                        "estimated_minutes": 60,
+                        "daily_work": [{"day": 9, "minutes": 60}],
+                    }
+                ],
+            }
+        ]
+    }
+
+    with pytest.raises(
+        PlanValidationError, match="final milestone ends.*before the selected project deadline"
+    ):
+        generate_plan(
+            "Complete final handoff",
+            "2030-01-10",
+            start_date=start.isoformat(),
+            client=ModelOutputs(raw),
+            max_retries=0,
+        )
 
 
 @pytest.mark.parametrize("lengths", [[3, 2, 1, 4], [5, 3, 2], [1, 9], [10]])
 def test_model_choices_are_preserved_without_count_or_duration_template(lengths):
     start = date(2030, 1, 1)
-    raw = allocated_plan(lengths, start)
+    raw = allocated_plan(lengths, start, "2030-01-10")
     original = deepcopy(raw)
     model = ModelOutputs(raw)
     plan = generate_plan(
@@ -99,6 +177,7 @@ def test_model_choices_are_preserved_without_count_or_duration_template(lengths)
     prompt = model.requests[0]["messages"][0]["content"].lower()
     assert "treat the selected target date as the intended project completion date" in prompt
     assert "schedule the final required task within the last 10% of the window" in prompt
+    assert "the final milestone must end exactly on the project deadline" in prompt
     assert len(plan["milestones"]) == len(lengths)
     for expected, actual in zip(raw["milestones"], plan["milestones"]):
         assert actual["start_date"] == expected["start_date"]
@@ -127,7 +206,7 @@ def test_justified_overlap_is_not_rescaled_to_equal_or_sequential_days(lengths):
 def test_inconsistent_dates_are_corrected_by_a_second_model_output_not_python():
     bad = allocated_plan([3, 2, 1, 4], date(2030, 1, 1))
     bad["milestones"][0]["tasks"][0]["due_date"] = "2030-01-04"
-    corrected = allocated_plan([6, 4], date(2030, 1, 1))
+    corrected = allocated_plan([6, 4], date(2030, 1, 1), "2030-01-10")
     model = ModelOutputs(bad, corrected)
     result = generate_plan("Ship", "2030-01-10", start_date="2030-01-01", client=model)
     assert len(model.requests) == 2
@@ -204,7 +283,7 @@ def test_ui_reviews_and_saves_the_user_period_and_model_chosen_ranges(tmp_path, 
     monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
     start = date.today() + timedelta(days=5)
     deadline = start + timedelta(days=9)
-    raw = allocated_plan([3, 2, 1, 4], start)
+    raw = allocated_plan([3, 2, 1, 4], start, deadline)
     calls = []
 
     def model_plan(goal, due, **kwargs):
@@ -361,7 +440,7 @@ def test_compact_invalid_days_are_rejected_not_clamped(day):
 def test_selected_detail_controls_count_bounds_and_output_room(level, count, lower, upper, tokens):
     from pawgress.planner import PLAN_SCHEMA
 
-    raw = allocated_plan([1] * count, date(2030, 1, 1))
+    raw = allocated_plan([1] * count, date(2030, 1, 1), "2030-01-20")
     model = ModelOutputs(raw)
     result = generate_plan(
         "Deliver a detailed project",
@@ -384,7 +463,8 @@ def test_selected_detail_controls_count_bounds_and_output_room(level, count, low
 
 def test_detail_count_mismatch_is_corrected_by_the_ai_not_padded_by_python():
     model = ModelOutputs(
-        allocated_plan([1, 1], date(2030, 1, 1)), allocated_plan([1, 2, 1, 3], date(2030, 1, 1))
+        allocated_plan([1, 1], date(2030, 1, 1)),
+        allocated_plan([1, 2, 1, 3], date(2030, 1, 1), "2030-01-20"),
     )
     result = generate_plan(
         "Ship", "2030-01-20", start_date="2030-01-01", milestone_detail="low", client=model
@@ -392,7 +472,7 @@ def test_detail_count_mismatch_is_corrected_by_the_ai_not_padded_by_python():
     assert len(model.requests) == 2
     assert "model returned 2" in model.requests[1]["messages"][0]["content"]
     assert len(result["milestones"]) == 4
-    assert result["milestones"][-1]["due_date"] == "2030-01-07"
+    assert result["milestones"][-1]["due_date"] == "2030-01-20"
 
 
 def test_unknown_detail_rejected_before_model_call():
@@ -410,7 +490,7 @@ def test_detail_selection_reaches_model_and_survives_approval_and_restart(tmp_pa
     path = tmp_path / "detail.sqlite3"
     monkeypatch.setenv("PAWGRESS_DB_PATH", str(path))
     start = date.today() + timedelta(days=2)
-    raw = allocated_plan([1, 2, 1, 1, 2, 1], start)
+    raw = allocated_plan([1, 2, 1, 1, 2, 1], start, start + timedelta(days=12))
 
     def model_plan(goal, due, **kwargs):
         assert kwargs["milestone_detail"] == "medium"
