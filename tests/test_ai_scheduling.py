@@ -125,7 +125,7 @@ def test_plan_retries_when_final_milestone_does_not_reach_project_deadline():
     assert plan["milestones"][-1]["due_date"] == deadline.isoformat()
 
 
-def test_plan_retry_corrects_inclusive_task_span_before_milestone_start():
+def test_plan_corrects_inclusive_task_span_and_revalidates_milestone_start():
     start = date(2026, 11, 12)
     deadline = date(2026, 11, 21)
     invalid = {
@@ -147,9 +147,7 @@ def test_plan_retry_corrects_inclusive_task_span_before_milestone_start():
             }
         ]
     }
-    corrected = deepcopy(invalid)
-    corrected["milestones"][0]["tasks"][0]["duration_days"] = 2
-    model = ModelOutputs(invalid, corrected)
+    model = ModelOutputs(invalid)
 
     plan = generate_plan(
         "Prepare a campus campaign",
@@ -159,16 +157,21 @@ def test_plan_retry_corrects_inclusive_task_span_before_milestone_start():
     )
 
     task = plan["milestones"][0]["tasks"][0]
-    assert len(model.requests) == 2
-    correction = model.requests[1]["messages"][-1]["content"]
-    assert "task.day - duration_days + 1" in correction
-    assert "on or after its milestone start_day" in correction
-    assert task["duration_days"] == 2
+    assert len(model.requests) == 1
+    assert task["duration_days"] == 3
     assert task["due_date"] == "2026-11-15"
+    assert plan["milestones"][0]["start_date"] == "2026-11-13"
+    assert plan["automatic_corrections"] == [
+        {
+            "milestone": "Audience research",
+            "old_start": "2026-11-14",
+            "new_start": "2026-11-13",
+        }
+    ]
 
 
-def test_repeated_milestone_start_conflict_has_relevant_failure_guidance():
-    start = date(2026, 11, 12)
+def test_milestone_start_correction_before_project_start_is_rejected():
+    start = date(2026, 11, 14)
     invalid = {
         "milestones": [
             {
@@ -179,22 +182,23 @@ def test_repeated_milestone_start_conflict_has_relevant_failure_guidance():
                 "tasks": [
                     {
                         "title": "Define user personas",
-                        "day": 4,
-                        "duration_days": 3,
+                        "day": 3,
+                        "duration_days": 4,
                         "depends_on": [],
                     }
                 ],
             }
         ]
     }
-    model = ModelOutputs(invalid, invalid)
+    model = ModelOutputs(invalid)
 
-    with pytest.raises(PlanValidationError, match="shorten its inclusive duration") as exc:
+    with pytest.raises(PlanValidationError, match="starts before the project start date") as exc:
         generate_plan(
             "Prepare a campus campaign",
-            "2026-11-21",
+            "2026-11-24",
             start_date=start.isoformat(),
             client=model,
+            max_retries=0,
         )
 
     assert "increasing daily capacity or budget" not in str(exc.value)
