@@ -63,6 +63,7 @@ def test_new_project_date_controls_keep_selected_calendar_days(empty_workspace):
 
     app = run_app(False)
     button(app, "New project").click().run()
+    assert not any(item.label == "Availability and resource limits" for item in app.expander)
     intended_start = date.today() + timedelta(days=2)
     intended_deadline = intended_start + timedelta(days=18)
     app.date_input(key="goal_start").set_value(intended_start)
