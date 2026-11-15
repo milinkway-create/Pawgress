@@ -368,29 +368,6 @@ def review_plan() -> None:
             st.caption(
                 "Effort and cost figures below are AI estimates, not recorded actuals or quotes."
             )
-            for correction in draft["plan"].get("automatic_corrections", []):
-                if correction.get("kind") == "task_date":
-                    reason = (
-                        "to sequence it after its prerequisite"
-                        if correction.get("reason") == "dependency"
-                        else f"to fit the evenly divided '{correction['milestone']}' milestone"
-                    )
-                    st.info(
-                        f"Task '{correction['task']}' due date moved from "
-                        f"{pretty_day(correction['old_due'])} to {pretty_day(correction['new_due'])} "
-                        f"{reason}. Review this date before saving."
-                    )
-                elif correction.get("kind") == "milestone_window":
-                    old_window = (
-                        f"{pretty_day(correction['old_start'])}–{pretty_day(correction['old_due'])}"
-                        if correction.get("old_start") and correction.get("old_due")
-                        else "the generated dates"
-                    )
-                    st.info(
-                        f"Milestone '{correction['milestone']}' was evenly scheduled from "
-                        f"{old_window} to {pretty_day(correction['new_start'])}–"
-                        f"{pretty_day(correction['new_due'])}. Review these dates before saving."
-                    )
             constraints = draft.get("constraints", {})
             constraint_labels = []
             if constraints.get("unavailable_dates"):
