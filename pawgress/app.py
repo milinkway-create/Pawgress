@@ -1275,20 +1275,21 @@ def house_page(project_id, read_only=False):
     border = house_colors[house_level]
     st.html(f"<style>.st-key-pet_panel {{border: {2 + house_level * 2}px solid {border};}}</style>")
     with st.container(key="pet_panel"):
-        scene_col, treat_col = st.columns([1.05, 1], gap="large")
-        with scene_col:
-            room = st.radio(
-                "Room",
-                ["Inside", "Outside"],
-                index=["Inside", "Outside"].index(pet["room"]),
-                horizontal=True,
-                disabled=read_only,
-            )
-            if room != pet["room"] and not read_only:
-                ws.set_pet(project_id, room=room)
-            draw_pet(state, reward, room, upgrades)
-            if event.get("until", 0) > time.time():
-                st.success(event["message"])
+        room = st.radio(
+            "Room",
+            ["Inside", "Outside"],
+            index=["Inside", "Outside"].index(pet["room"]),
+            horizontal=True,
+            disabled=read_only,
+        )
+        if room != pet["room"] and not read_only:
+            ws.set_pet(project_id, room=room)
+        draw_pet(state, reward, room, upgrades)
+        if event.get("until", 0) > time.time():
+            st.success(event["message"])
+
+        pet_actions, treat_col = st.columns([1, 1.25], gap="large")
+        with pet_actions:
             actions = st.columns(2, gap="small")
             if actions[0].button(
                 "Give a treat",
@@ -1317,9 +1318,7 @@ def house_page(project_id, read_only=False):
                     "message": f"{pet['name']} is ready to play!",
                 }
                 st.rerun()
-            st.caption(
-                "Room decorations appear beside your pet. House upgrades add a shelf, bunting, then a wall lamp."
-            )
+            st.caption("The room changes as you unlock toys and home upgrades.")
 
         with treat_col:
             with st.container(key="pet_treat_wallet"):
@@ -1331,12 +1330,11 @@ def house_page(project_id, read_only=False):
                 st.caption(
                     f"Earned {total_earned} total · Spent {total_spent} · Available {reward['treats']}"
                 )
-                st.markdown("**How treats and unlocks work**")
+                st.markdown("**Treats & unlocks**")
                 st.markdown(
-                    "• Earn **1 treat** the first time you complete each task. Reopening it does not earn another.\n"
-                    "• Spend **1 treat** to feed your pet, or use the listed price for an upgrade.\n"
-                    "• Focus sessions make your pet celebrate, but do not add treats.\n"
-                    "• Finish a milestone's required tasks to unlock the cozy bed."
+                    "Earn **1 treat** the first time you complete each task. Reopening it does not earn another. "
+                    "Feeding costs 1 treat, and upgrades show their price. Focus sessions make your "
+                    "pet celebrate but do not add treats. Complete a milestone to unlock the cozy bed."
                 )
 
             earned_tasks = len(reward["earned_tasks"])
@@ -1359,22 +1357,22 @@ def house_page(project_id, read_only=False):
                     ),
                     default=0.0,
                 )
-            with st.container(key="pet_unlock_progress"):
-                progress_ball, progress_bed = st.columns(2, gap="small")
-                with progress_ball:
-                    st.markdown("**Play ball**")
-                    st.caption(
-                        "Unlocked" if reward["ball"] else f"{earned_tasks}/2 task treats to unlock"
-                    )
-                    st.progress(ball_progress)
-                with progress_bed:
-                    st.markdown("**Cozy bed**")
-                    st.caption(
-                        "Unlocked"
-                        if reward["bed"]
-                        else f"{round(bed_progress * 100)}% of a milestone complete"
-                    )
-                    st.progress(bed_progress)
+        with st.container(key="pet_unlock_progress"):
+            progress_ball, progress_bed = st.columns(2, gap="large")
+            with progress_ball:
+                st.markdown("**Play ball**")
+                st.caption(
+                    "Unlocked" if reward["ball"] else f"{earned_tasks}/2 task treats to unlock"
+                )
+                st.progress(ball_progress)
+            with progress_bed:
+                st.markdown("**Cozy bed**")
+                st.caption(
+                    "Unlocked"
+                    if reward["bed"]
+                    else f"{round(bed_progress * 100)}% of a milestone complete"
+                )
+                st.progress(bed_progress)
 
         st.divider()
         st.subheader("Make this home yours")
