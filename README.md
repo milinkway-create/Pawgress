@@ -4,7 +4,7 @@ Pawgress is a local-first project planner that turns a goal into a dated plan, h
 
 ## Features
 
-- Generate and review AI-assisted plans with milestones, task dependencies, dates, availability, working-time, and budget constraints.
+- Generate and review AI-assisted plans with milestones, task dependencies, dates, and effort estimates; the final milestone is checked against the selected deadline.
 - Manage tasks in a simple list: change status directly in its column, expand a task to edit its name/deadline or delete it, search, and sort by deadline or status.
 - Record focus sessions against a selected task. Focus history is separate from task completion.
 - Earn one treat for a task's first completion, feed or play with the pet, and upgrade the house or toy ball. Toy and house upgrades cost more at each level. A one-time toy collection purchase adds a plush bone, catnip fish, and paw-print yarn ball together.
