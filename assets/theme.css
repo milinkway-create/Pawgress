@@ -223,6 +223,12 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
   border-radius:12px; background:linear-gradient(145deg,#f5f8fd,#fff9f2);}
 .pg-shop-toys .pg-pet-toy {flex:0 0 28%; height:100%;}
 .st-key-pet_panel {background:linear-gradient(145deg,#fffdfa,#f7fbff);}
+.st-key-pet_panel .pg-scene {
+  width:100%; height:min(68vh,640px); min-height:380px; aspect-ratio:auto;
+  border:1px solid #e8edf2; border-radius:20px;
+  background:radial-gradient(ellipse at 53% 78%,#e8f1fa 0%,#fffdfa 70%);
+  box-shadow:0 10px 28px #49637c12;
+}
 .st-key-pet_treat_wallet,.st-key-pet_unlock_progress {
   border:1px solid #e4ebf2; border-radius:15px; padding:.85rem .95rem;
   background:linear-gradient(135deg,#fffaf0,#f6faff); margin-bottom:.7rem;
@@ -237,6 +243,10 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 }
 .st-key-pet_panel [data-testid="stProgressBarTrack"] {height:.48rem; border-radius:999px;}
 .st-key-pet_panel [data-testid="stProgressBarTrack"] > div {border-radius:999px;}
+@media(max-width:680px) {
+  .st-key-pet_panel .pg-scene {height:min(58vh,440px); min-height:290px; border-radius:16px;}
+  .st-key-pet_panel [data-testid="stHorizontalBlock"] {gap:.65rem;}
+}
 .pg-scene .pg-ball.pg-toy-level-1 {filter:drop-shadow(0 2px 3px #6c829455);}
 .pg-scene .pg-ball.pg-toy-level-2 {filter:drop-shadow(0 3px 4px #6c829477);transform:scale(1.08);}
 .pg-scene .pg-ball.pg-toy-level-3 {filter:drop-shadow(0 0 5px #f0c878aa);transform:scale(1.14);}
