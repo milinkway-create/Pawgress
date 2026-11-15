@@ -253,6 +253,46 @@ def _calendar_model_plan(raw, start_day, window_days):
     return {"milestones": phases}
 
 
+def _cover_task_spans_with_milestone_starts(plan):
+    """Extend generated milestone starts only enough to cover inclusive task spans."""
+    corrections = []
+    for milestone in plan.get("milestones", []):
+        milestone_start = milestone.get("start_date")
+        if milestone_start is None:
+            continue
+        try:
+            milestone_start = calendar_day(milestone_start, "Milestone start")
+        except ValueError:
+            continue
+        task_starts = []
+        for task in milestone.get("tasks", []):
+            duration_days = task.get("duration_days", 1)
+            if (
+                isinstance(duration_days, bool)
+                or not isinstance(duration_days, int)
+                or duration_days < 1
+            ):
+                continue
+            try:
+                due = calendar_day(task.get("due_date"), "Task deadline")
+            except ValueError:
+                continue
+            task_starts.append(due - timedelta(days=duration_days - 1))
+        if task_starts:
+            earliest_task_start = min(task_starts)
+            if earliest_task_start < milestone_start:
+                old_start = milestone_start.isoformat()
+                milestone["start_date"] = earliest_task_start.isoformat()
+                corrections.append(
+                    {
+                        "milestone": milestone.get("title", "Milestone"),
+                        "old_start": old_start,
+                        "new_start": earliest_task_start.isoformat(),
+                    }
+                )
+    return corrections
+
+
 def normalize_constraints(constraints: dict[str, Any] | None) -> dict[str, Any]:
     """Validate explicit hard constraints before asking the model to schedule."""
     raw = constraints or {}
@@ -625,7 +665,8 @@ def generate_plan(
                 raise PlanValidationError(
                     "The response hit its output budget; use shorter titles/reasons and only essential tasks."
                 )
-            parsed = _calendar_model_plan(json.loads(content), start_day, window_days)
+            parsed = deepcopy(_calendar_model_plan(json.loads(content), start_day, window_days))
+            date_corrections = _cover_task_spans_with_milestone_starts(parsed)
             plan = validate_plan(
                 parsed,
                 deadline_day.isoformat(),
@@ -636,6 +677,8 @@ def generate_plan(
             _check_milestone_count(plan, preference)
             _check_deadline_alignment(plan, start_day, deadline_day, rules)
             plan["applied_constraints"] = constraint_summary
+            if date_corrections:
+                plan["automatic_corrections"] = date_corrections
             return plan
         except (AttributeError, KeyError, TypeError, json.JSONDecodeError) as exc:
             error = PlanValidationError("Ollama did not return valid plan JSON.")
