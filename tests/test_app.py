@@ -980,6 +980,7 @@ def test_generation_revalidates_automatic_correction_until_valid():
         ]
     }
     corrected = deepcopy(invalid)
+    corrected["milestones"][0]["end_day"] = 11
     corrected["milestones"][0]["tasks"][1]["day"] = 4
     corrected["milestones"][0]["tasks"][1]["daily_work"] = [{"day": 4, "minutes": 60}]
 
