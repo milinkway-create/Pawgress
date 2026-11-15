@@ -572,7 +572,8 @@ def test_planning_client_adds_constraints_without_mutating_shared_schema_or_goal
         assert call["messages"][1] == messages[0]
         assert call["format"] is not planner.PLAN_SCHEMA
         milestone = call["format"]["properties"]["milestones"]["items"]
-        assert milestone["properties"]["start_day"]["type"] == "integer"
+        assert "start_day" not in milestone["properties"]
+        assert "end_day" not in milestone["properties"]
         task = milestone["properties"]["tasks"]["items"]
         assert task["properties"]["day"]["minimum"] == 1
         assert task["required"] == [
@@ -997,7 +998,7 @@ def test_generation_revalidates_automatic_correction_until_valid():
     assert tasks[1]["due_date"] == (start + timedelta(days=3)).isoformat()
 
 
-def test_plan_review_explains_automatic_milestone_start_correction(workspace):
+def test_plan_review_explains_even_milestone_date_correction(workspace):
     start = date.today() + timedelta(days=2)
     task_due = start + timedelta(days=3)
     deadline = start + timedelta(days=10)
@@ -1015,9 +1016,12 @@ def test_plan_review_explains_automatic_milestone_start_correction(workspace):
             "planned_completion_date": task_due.isoformat(),
             "automatic_corrections": [
                 {
+                    "kind": "milestone_window",
                     "milestone": "Audience research",
                     "old_start": (start + timedelta(days=1)).isoformat(),
+                    "old_due": (start + timedelta(days=5)).isoformat(),
                     "new_start": start.isoformat(),
+                    "new_due": deadline.isoformat(),
                 }
             ],
             "milestones": [
@@ -1041,8 +1045,8 @@ def test_plan_review_explains_automatic_milestone_start_correction(workspace):
     app.run()
 
     assert not app.exception
-    assert any("to cover its task duration" in item.value for item in app.info)
-    assert any("Review this date before saving" in item.value for item in app.info)
+    assert any("evenly scheduled" in item.value for item in app.info)
+    assert any("Review these dates before saving" in item.value for item in app.info)
 
 
 def _feasible_wire_plan(start, *, first_day=1, second_day=2, first_minutes=60, second_minutes=60):

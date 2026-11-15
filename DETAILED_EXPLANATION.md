@@ -57,17 +57,18 @@
 - Task and focus presentation are separated into `task_ui.py` and `focus_ui.py`; the app module retains shared callbacks and page routing.
 - The welcome screen shows its getting-started steps as a permanent announcement beside dog and cat artwork instead of hiding instructions in a dropdown.
 - Active and archived projects appear in compact two-column cards with colored project headings and distinct active/archive labels.
-- The selected date is the project deadline: the final milestone must end on it, while the final real task may finish earlier when required work is complete. The planner no longer rejects early completion or forces work into unused time.
+- The model selects milestone count and content while the application assigns milestone dates by evenly dividing the full inclusive project date range; remainder days go to the earliest milestones, and the last milestone ends on the deadline.
+- Tasks shifted to fit an evenly assigned milestone keep their estimated durations; the complete schedule is revalidated for dependencies and constraints before review or saving.
 - The separate availability/resource expander was removed from project creation; the planner still validates structured constraints supplied by other callers.
 - Ordinary plans no longer request verbose per-day work allocations; those allocations remain required when availability or daily-capacity constraints need validation, reducing output size and generation time for typical plans.
 - If Ollama reports that a plan was truncated by its output-token limit, the retry raises that limit for the retry only; successful first responses keep their original token budget.
 - Task-span repair prompts now state the inclusive start-date formula explicitly, and repeated task/milestone boundary failures report relevant date and duration fixes instead of unrelated capacity or budget alternatives.
-- If a generated task's inclusive span begins before its milestone, generation moves that milestone's start back only as far as the earliest task start, revalidates the complete schedule, and discloses the correction for review before saving.
+- If a generated task falls outside its evenly assigned milestone, generation shifts its due date only enough to fit the existing duration, adjusts its daily work dates by the same amount when present, revalidates, and discloses corrections before saving.
 - Generated Python/test caches and local SQLite files are excluded from Git; no saved database or project data was deleted or migrated.
 
 ## Testing outcomes
 
-- Full regression suite: **205 passed**, with **10 subtests passed**.
+- Full regression suite: **204 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
 - `ruff check .`: passed.
 - `ruff format --check .`: passed.
