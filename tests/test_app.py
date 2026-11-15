@@ -997,6 +997,54 @@ def test_generation_revalidates_automatic_correction_until_valid():
     assert tasks[1]["due_date"] == (start + timedelta(days=3)).isoformat()
 
 
+def test_plan_review_explains_automatic_milestone_start_correction(workspace):
+    start = date.today() + timedelta(days=2)
+    task_due = start + timedelta(days=3)
+    deadline = start + timedelta(days=10)
+    app = run_app(False)
+    app.session_state["draft"] = {
+        "title": "Campaign",
+        "goal": "Prepare a campus campaign.",
+        "token": "corrected-milestone-preview",
+        "source": "ai",
+        "milestone_detail": "auto",
+        "start_date": start.isoformat(),
+        "deadline": deadline.isoformat(),
+        "constraints": {},
+        "plan": {
+            "planned_completion_date": task_due.isoformat(),
+            "automatic_corrections": [
+                {
+                    "milestone": "Audience research",
+                    "old_start": (start + timedelta(days=1)).isoformat(),
+                    "new_start": start.isoformat(),
+                }
+            ],
+            "milestones": [
+                {
+                    "title": "Audience research",
+                    "start_date": start.isoformat(),
+                    "due_date": deadline.isoformat(),
+                    "rationale": "Research before campaign production.",
+                    "tasks": [
+                        {
+                            "title": "Define user personas",
+                            "due_date": task_due.isoformat(),
+                            "status": "not_started",
+                            "duration_days": 1,
+                        }
+                    ],
+                }
+            ],
+        },
+    }
+    app.run()
+
+    assert not app.exception
+    assert any("to cover its task duration" in item.value for item in app.info)
+    assert any("Review this date before saving" in item.value for item in app.info)
+
+
 def _feasible_wire_plan(start, *, first_day=1, second_day=2, first_minutes=60, second_minutes=60):
     return {
         "milestones": [
