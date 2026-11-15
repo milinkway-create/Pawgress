@@ -64,11 +64,13 @@
 - If Ollama reports that a plan was truncated by its output-token limit, the retry raises that limit for the retry only; successful first responses keep their original token budget.
 - Task-span repair prompts now state the inclusive start-date formula explicitly, and repeated task/milestone boundary failures report relevant date and duration fixes instead of unrelated capacity or budget alternatives.
 - If a generated task falls outside its evenly assigned milestone, generation shifts its due date only enough to fit the existing duration, adjusts its daily work dates by the same amount when present, revalidates, and discloses corrections before saving.
+- Dependency-linked tasks are date-ordered after milestone fitting; prerequisites can move earlier only as needed to leave room for dependent work, and schedules that cannot fit are rejected before saving.
+- A focus-session status choice now updates both the saved task and the matching status control in the task list.
 - Generated Python/test caches and local SQLite files are excluded from Git; no saved database or project data was deleted or migrated.
 
 ## Testing outcomes
 
-- Full regression suite: **204 passed**, with **10 subtests passed**.
+- Full regression suite: **207 passed**, with **10 subtests passed**.
 - The end-to-end flow covers project creation, companion selection, focus recording, task completion, treat rewards, one-time celebration, archive confirmation, and removal from the active list.
 - `ruff check .`: passed.
 - `ruff format --check .`: passed.

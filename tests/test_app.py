@@ -602,7 +602,10 @@ def test_planning_start_day_respects_both_server_and_user_calendar(monkeypatch):
         assert app_module.planning_start_day() == earliest
 
 
-def test_focus_ui_pause_resume_and_confirm_task_status(workspace):
+@pytest.mark.parametrize(
+    "choice,expected_status", [("Completed", "done"), ("In Progress", "in_progress")]
+)
+def test_focus_ui_status_choice_updates_the_task_list(workspace, choice, expected_status):
     pid = create_project(workspace)
     task = workspace.snapshot(pid)["tasks"][0]
     active = workspace.start_focus(
@@ -618,10 +621,11 @@ def test_focus_ui_pause_resume_and_confirm_task_status(workspace):
     button(app, "End focus session").click().run()
     assert not app.exception
     assert workspace.snapshot(pid)["tasks"][0]["status"] == "not_started"
-    app.radio(key="focus_finish_choice").set_value("Completed")
+    app.radio(key="focus_finish_choice").set_value(choice)
     button(app, "Confirm session result").click().run()
     assert not app.exception
-    assert workspace.snapshot(pid)["tasks"][0]["status"] == "done"
+    assert workspace.snapshot(pid)["tasks"][0]["status"] == expected_status
+    assert app.selectbox(key=f"task_status_{pid}_{task['id']}").value == expected_status
     assert len(workspace.snapshot(pid)["focus_sessions"]) == 1
     assert workspace.finish_focus(active["token"])["duration_seconds"] >= 10
 

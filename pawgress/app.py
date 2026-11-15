@@ -370,11 +370,15 @@ def review_plan() -> None:
             )
             for correction in draft["plan"].get("automatic_corrections", []):
                 if correction.get("kind") == "task_date":
+                    reason = (
+                        "to sequence it after its prerequisite"
+                        if correction.get("reason") == "dependency"
+                        else f"to fit the evenly divided '{correction['milestone']}' milestone"
+                    )
                     st.info(
                         f"Task '{correction['task']}' due date moved from "
                         f"{pretty_day(correction['old_due'])} to {pretty_day(correction['new_due'])} "
-                        f"to fit the evenly divided '{correction['milestone']}' milestone. "
-                        "Review this date before saving."
+                        f"{reason}. Review this date before saving."
                     )
                 elif correction.get("kind") == "milestone_window":
                     old_window = (
@@ -754,12 +758,17 @@ def save_focus_result(project_id):
     status = st.session_state.get("focus_finish_choice", "Leave unchanged")
     try:
         if status != "Leave unchanged":
+            task_status = "done" if status == "Completed" else "in_progress"
             was_complete = workspace().completion_summary(project_id)["complete"]
             before = workspace().companion(project_id)
             workspace().update_task(
                 project_id,
                 finished["task_id"],
-                "done" if status == "Completed" else "in_progress",
+                task_status,
+            )
+            st.session_state[f"task_status_{project_id}_{finished['task_id']}"] = task_status
+            st.session_state[f"task_done_{project_id}_{finished['task_id']}"] = (
+                task_status == "done"
             )
             after = workspace().companion(project_id)
             maybe_celebrate_completion(project_id, was_complete)
