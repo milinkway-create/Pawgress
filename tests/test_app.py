@@ -775,7 +775,9 @@ def test_replan_keeps_deadline_on_empty_final_milestone(workspace):
                     "start_date": start,
                     "due_date": start + timedelta(days=5),
                     "rationale": "Prepare the launch.",
-                    "tasks": [{"title": "Prepare materials", "due_date": start + timedelta(days=5)}],
+                    "tasks": [
+                        {"title": "Prepare materials", "due_date": start + timedelta(days=5)}
+                    ],
                 },
                 {
                     "title": "Launch",
