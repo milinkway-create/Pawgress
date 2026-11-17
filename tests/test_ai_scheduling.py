@@ -796,3 +796,79 @@ def test_detail_selection_reaches_model_and_survives_approval_and_restart(tmp_pa
     pid = ws.list_projects()[0]["id"]
     assert Workspace(path).snapshot(pid)["project"]["milestone_detail"] == "medium"
     assert len(ws.snapshot(pid)["milestones"]) == 6
+
+
+def test_replan_uses_compact_schedule_context_and_streams_progress():
+    from pawgress.planner import propose_replan
+
+    today = date.today()
+    old_deadline = today + timedelta(days=10)
+    new_deadline = today + timedelta(days=30)
+    snapshot = {
+        "project": {
+            "id": 7,
+            "display_name": "Campaign",
+            "goal": "Launch the campaign",
+            "start_date": today.isoformat(),
+            "deadline": old_deadline.isoformat(),
+        },
+        "milestones": [
+            {
+                "id": 10,
+                "title": "Delivery",
+                "start_date": today.isoformat(),
+                "due_date": old_deadline.isoformat(),
+            }
+        ],
+        "tasks": [
+            {
+                "id": 20,
+                "title": "Prepare final materials",
+                "milestone_id": 10,
+                "due_date": old_deadline.isoformat(),
+                "status": "in_progress",
+                "skipped": False,
+                "duration_days": 2,
+                "estimated_minutes": 90,
+                "depends_on": [],
+            }
+        ],
+        "focus_sessions": [{"irrelevant": "large history omitted"}],
+        "chat_history": [{"irrelevant": "conversation omitted"}],
+    }
+    proposal = {
+        "task_dates": {"20": (today + timedelta(days=28)).isoformat()},
+        "milestone_dates": {
+            "10": {"start_date": today.isoformat(), "due_date": new_deadline.isoformat()}
+        },
+        "explanation": "Proposed dates leave time to finish and review the campaign.",
+    }
+
+    class ReplanClient:
+        last_metrics = {}
+
+        def __init__(self):
+            self.request = None
+
+        def chat(self, **kwargs):
+            self.request = kwargs
+            kwargs["on_progress"]({"stage": "generating", "elapsed_seconds": 5})
+            return {"role": "assistant", "content": json.dumps(proposal)}
+
+    client = ReplanClient()
+    updates = []
+    result = propose_replan(
+        snapshot,
+        new_deadline.isoformat(),
+        client=client,
+        as_of=today,
+        on_progress=updates.append,
+    )
+
+    prompt = client.request["messages"][0]["content"]
+    assert "focus_sessions" not in prompt
+    assert "chat_history" not in prompt
+    assert "depends_on" in prompt
+    assert client.request["stream"] is True
+    assert client.request["options"]["num_predict"] <= 2048
+    assert updates and result["deadline"] == new_deadline.isoformat()
