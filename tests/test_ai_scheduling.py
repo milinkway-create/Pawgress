@@ -879,11 +879,7 @@ def test_replan_stretches_milestones_to_extended_deadline_and_streams_progress()
     assert result["deadline"] == new_deadline.isoformat()
     assert result["milestone_dates"]["11"]["due_date"] == new_deadline.isoformat()
     lengths = [
-        (
-            date.fromisoformat(window["due_date"])
-            - date.fromisoformat(window["start_date"])
-        ).days
-        + 1
+        (date.fromisoformat(window["due_date"]) - date.fromisoformat(window["start_date"])).days + 1
         for window in result["milestone_dates"].values()
     ]
     assert max(lengths) - min(lengths) <= 1
@@ -966,11 +962,7 @@ def test_shortened_deadline_keeps_completed_task_and_fits_in_progress_work():
     assert snapshot["tasks"][1]["status"] == "in_progress"
     assert result["milestone_dates"]["31"]["due_date"] == new_deadline.isoformat()
     milestone_lengths = [
-        (
-            date.fromisoformat(window["due_date"])
-            - date.fromisoformat(window["start_date"])
-        ).days
-        + 1
+        (date.fromisoformat(window["due_date"]) - date.fromisoformat(window["start_date"])).days + 1
         for window in result["milestone_dates"].values()
     ]
     assert max(milestone_lengths) - min(milestone_lengths) <= 1
