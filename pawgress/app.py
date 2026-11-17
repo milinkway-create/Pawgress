@@ -1610,20 +1610,41 @@ def replanning_panel(project_id):
                 try:
                     signature = ws.replan_signature(project_id)
                     prefs = preferences()
-                    with st.spinner("Reviewing remaining work and dependencies…"):
+                    with st.status("AI is reviewing the saved schedule…", expanded=False) as progress:
+                        last_update = [-5]
+
+                        def show_replan_progress(event):
+                            elapsed = int(event.get("elapsed_seconds", 0))
+                            if elapsed - last_update[0] >= 5:
+                                progress.update(
+                                    label=f"AI is calculating dates… {elapsed}s",
+                                    state="running",
+                                )
+                                last_update[0] = elapsed
+
                         proposal = propose_replan(
                             snapshot,
                             deadline.isoformat(),
                             model=prefs["model"],
-                            client=AgentClient(host=prefs["ollama_host"], timeout=180),
+                            client=AgentClient(host=prefs["ollama_host"], timeout=75),
                             as_of=local_today(),
+                            on_progress=show_replan_progress,
                         )
+                        progress.update(label="Schedule proposal ready to review", state="complete")
                     st.session_state[f"replan_{project_id}"] = {
                         "proposal": proposal,
                         "signature": signature,
                     }
                     st.rerun()
-                except (ValueError, KeyError, ModelError) as error:
+                except ModelError as error:
+                    if error.code == "model_timeout":
+                        st.error(
+                            "No proposal was saved: Ollama did not finish within 75 seconds. "
+                            "Check that the selected model is available in Ollama, then retry."
+                        )
+                    else:
+                        st.error(f"No proposal was saved: {error}")
+                except (ValueError, KeyError) as error:
                     st.error(f"No proposal was saved: {error}")
         saved = st.session_state.get(f"replan_{project_id}")
         if method == "AI-Assisted Replanning" and saved:
