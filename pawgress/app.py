@@ -1610,7 +1610,9 @@ def replanning_panel(project_id):
                 try:
                     signature = ws.replan_signature(project_id)
                     prefs = preferences()
-                    with st.status("AI is reviewing the saved schedule…", expanded=False) as progress:
+                    with st.status(
+                        "AI is reviewing the saved schedule…", expanded=False
+                    ) as progress:
                         last_update = [-5]
 
                         def show_replan_progress(event):
