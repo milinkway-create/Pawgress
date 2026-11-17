@@ -1617,6 +1617,8 @@ def replanning_panel(project_id):
 
                         def show_replan_progress(event):
                             elapsed = int(event.get("elapsed_seconds", 0))
+                            if elapsed >= 75:
+                                raise TimeoutError("AI replan exceeded its time limit.")
                             if elapsed - last_update[0] >= 5:
                                 progress.update(
                                     label=f"AI is calculating dates… {elapsed}s",
