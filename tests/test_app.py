@@ -812,7 +812,10 @@ def test_replan_keeps_deadline_on_empty_final_milestone(workspace):
 
     proposal = planner.propose_replan(snapshot, new_deadline, client=Client())
     last_milestone = snapshot["milestones"][-1]
-    assert proposal["milestone_dates"][str(last_milestone["id"])]["due_date"] == new_deadline.isoformat()
+    assert (
+        proposal["milestone_dates"][str(last_milestone["id"])]["due_date"]
+        == new_deadline.isoformat()
+    )
     assert workspace.snapshot(pid) == snapshot
 
 
@@ -829,7 +832,9 @@ def test_replan_fits_stale_task_dates_to_milestone_and_dependency_windows(worksp
                     "start_date": start,
                     "due_date": start + timedelta(days=5),
                     "rationale": "Prepare the launch.",
-                    "tasks": [{"title": "Prepare materials", "due_date": start + timedelta(days=5)}],
+                    "tasks": [
+                        {"title": "Prepare materials", "due_date": start + timedelta(days=5)}
+                    ],
                 },
                 {
                     "title": "Launch",
