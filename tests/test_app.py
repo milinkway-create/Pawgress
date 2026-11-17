@@ -762,6 +762,116 @@ def test_rejected_ai_replan_and_false_saved_claim_leave_database_unchanged(works
     assert workspace.snapshot(pid) == snapshot
 
 
+def test_replan_keeps_deadline_on_empty_final_milestone(workspace):
+    start = date.today()
+    original_deadline = start + timedelta(days=12)
+    pid = workspace.save_plan(
+        "Prepare and launch",
+        original_deadline,
+        {
+            "milestones": [
+                {
+                    "title": "Preparation",
+                    "start_date": start,
+                    "due_date": start + timedelta(days=5),
+                    "rationale": "Prepare the launch.",
+                    "tasks": [{"title": "Prepare materials", "due_date": start + timedelta(days=5)}],
+                },
+                {
+                    "title": "Launch",
+                    "start_date": start + timedelta(days=6),
+                    "due_date": original_deadline,
+                    "rationale": "Finish launch work.",
+                    "tasks": [{"title": "Publish launch", "due_date": original_deadline}],
+                },
+            ]
+        },
+        title="Launch project",
+        start_date=start,
+    )
+    snapshot = workspace.snapshot(pid)
+    final_task = snapshot["tasks"][1]
+    workspace.delete_tasks(pid, [final_task["id"]])
+    snapshot = workspace.snapshot(pid)
+    new_deadline = start + timedelta(days=23)
+
+    class Client:
+        def chat(self, **kwargs):
+            return {
+                "content": json.dumps(
+                    {
+                        "task_dates": {
+                            str(snapshot["tasks"][0]["id"]): (start + timedelta(days=5)).isoformat()
+                        },
+                        "explanation": "The remaining task stays in its milestone window.",
+                    }
+                )
+            }
+
+    proposal = planner.propose_replan(snapshot, new_deadline, client=Client())
+    last_milestone = snapshot["milestones"][-1]
+    assert proposal["milestone_dates"][str(last_milestone["id"])]["due_date"] == new_deadline.isoformat()
+    assert workspace.snapshot(pid) == snapshot
+
+
+def test_replan_fits_stale_task_dates_to_milestone_and_dependency_windows(workspace):
+    start = date.today()
+    old_deadline = start + timedelta(days=12)
+    pid = workspace.save_plan(
+        "Prepare and launch",
+        old_deadline,
+        {
+            "milestones": [
+                {
+                    "title": "Preparation",
+                    "start_date": start,
+                    "due_date": start + timedelta(days=5),
+                    "rationale": "Prepare the launch.",
+                    "tasks": [{"title": "Prepare materials", "due_date": start + timedelta(days=5)}],
+                },
+                {
+                    "title": "Launch",
+                    "start_date": start + timedelta(days=6),
+                    "due_date": old_deadline,
+                    "rationale": "Launch after preparation.",
+                    "tasks": [
+                        {
+                            "title": "Analyze engagement metrics",
+                            "due_date": start + timedelta(days=10),
+                            "depends_on": ["Prepare materials"],
+                        }
+                    ],
+                },
+            ]
+        },
+        title="Launch project",
+        start_date=start,
+    )
+    snapshot = workspace.snapshot(pid)
+    first_task, second_task = snapshot["tasks"]
+    new_deadline = start + timedelta(days=30)
+
+    class Client:
+        def chat(self, **kwargs):
+            return {
+                "content": json.dumps(
+                    {
+                        "task_dates": {
+                            str(first_task["id"]): (start + timedelta(days=5)).isoformat(),
+                            str(second_task["id"]): (start + timedelta(days=10)).isoformat(),
+                        },
+                        "explanation": "The proposed task dates fit the revised project window.",
+                    }
+                )
+            }
+
+    proposal = planner.propose_replan(snapshot, new_deadline, client=Client())
+    second_window = proposal["milestone_dates"][str(snapshot["milestones"][1]["id"])]
+    assert date.fromisoformat(second_window["start_date"]) == start + timedelta(days=16)
+    assert proposal["task_dates"][str(second_task["id"])] == second_window["start_date"]
+    assert workspace.snapshot(pid) == snapshot
+
+
 def test_replan_rejects_a_shortened_deadline_that_cannot_include_completed_work(workspace):
     pid = create_project(workspace)
     snapshot = workspace.snapshot(pid)
