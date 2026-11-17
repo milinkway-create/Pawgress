@@ -905,6 +905,72 @@ def _replan_milestone_dates(snapshot, project_start, project_deadline):
     return dates
 
 
+def _fit_replan_task_dates(snapshot, proposed_dates, milestone_dates, today, project_start):
+    """Keep proposed unfinished task dates inside milestone windows and after prerequisites."""
+    tasks = snapshot["tasks"]
+    by_id = {task["id"]: task for task in tasks}
+    by_title = {task["title"]: task for task in tasks}
+    due_dates = {
+        task["id"]: calendar_day(task["due_date"], "Protected task date")
+        for task in tasks
+        if task["status"] == "done" or task.get("skipped")
+    }
+    remaining = [task for task in tasks if task["status"] != "done" and not task.get("skipped")]
+
+    while remaining:
+        scheduled = False
+        for task in remaining[:]:
+            prerequisites = []
+            for dependency in task.get("depends_on", []):
+                prerequisite = (
+                    by_id.get(dependency)
+                    if isinstance(dependency, int) and not isinstance(dependency, bool)
+                    else by_title.get(dependency)
+                )
+                if prerequisite is None:
+                    raise PlanValidationError(
+                        f"Task '{task['title']}' has an unknown prerequisite."
+                    )
+                prerequisites.append(prerequisite)
+            if any(task["id"] not in due_dates for task in prerequisites):
+                continue
+
+            window = milestone_dates[str(task["milestone_id"])]
+            window_start = max(
+                project_start,
+                calendar_day(window["start_date"], "Milestone start"),
+                today,
+            )
+            duration = task.get("duration_days", 1)
+            earliest_start = max(
+                [window_start]
+                + [due_dates[item["id"]] + timedelta(days=1) for item in prerequisites]
+            )
+            earliest_due = earliest_start + timedelta(days=duration - 1)
+            window_end = calendar_day(window["due_date"], "Milestone deadline")
+            if earliest_due > window_end:
+                raise PlanValidationError(
+                    f"Task '{task['title']}' cannot fit in its milestone after its prerequisites "
+                    "and the selected deadline."
+                )
+
+            candidate = calendar_day(proposed_dates[str(task["id"])], "Proposed task deadline")
+            due_dates[task["id"]] = min(max(candidate, earliest_due), window_end)
+            remaining.remove(task)
+            scheduled = True
+
+        if not scheduled:
+            raise PlanValidationError(
+                "Task dependencies cannot be scheduled within their milestone windows."
+            )
+
+    return {
+        str(task["id"]): due_dates[task["id"]].isoformat()
+        for task in tasks
+        if task["status"] != "done" and not task.get("skipped")
+    }
+
+
 def propose_replan(
     snapshot, deadline, *, model=DEFAULT_MODEL, client=None, as_of=None, on_progress=None
 ):
@@ -1028,6 +1094,9 @@ def propose_replan(
             )
         if set(raw["task_dates"]) != {str(t["id"]) for t in pending}:
             raise ValueError("Proposal must cover every unfinished task exactly.")
+        raw["task_dates"] = _fit_replan_task_dates(
+            snapshot, raw["task_dates"], milestone_dates, today, project_start
+        )
         edited = []
         for mid, phase in phases.items():
             dates = milestone_dates[str(mid)]
@@ -1043,12 +1112,23 @@ def propose_replan(
             if children:
                 edited.append({**phase, **dates, "tasks": children})
         if edited:
-            plan = validate_plan(
+            validate_plan(
                 {"milestones": edited},
                 deadline_day.isoformat(),
                 start_date=project.get("start_date"),
             )
-            _check_final_milestone_deadline(plan, deadline_day)
+        _check_final_milestone_deadline(
+            {
+                "milestones": [
+                    {
+                        "title": milestone["title"],
+                        **milestone_dates[str(milestone["id"])],
+                    }
+                    for milestone in snapshot["milestones"]
+                ]
+            },
+            deadline_day,
+        )
         return {
             **raw,
             "milestone_dates": milestone_dates,
