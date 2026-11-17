@@ -692,12 +692,6 @@ def test_model_replan_is_preview_only_then_explicit_apply(workspace):
     due = snapshot["project"]["deadline"]
     wire = {
         "task_dates": {str(t["id"]): due for t in snapshot["tasks"]},
-        "milestone_dates": {
-            str(snapshot["milestones"][0]["id"]): {
-                "start_date": date.today().isoformat(),
-                "due_date": due,
-            }
-        },
         "explanation": "Retain the existing work and review before the deadline.",
     }
 
@@ -729,12 +723,6 @@ def test_accepted_ai_replan_preserves_completed_work_focus_and_rewards(workspace
     new_deadline = date.today() + timedelta(days=20)
     wire = {
         "task_dates": {str(pending["id"]): new_deadline.isoformat()},
-        "milestone_dates": {
-            str(snapshot["milestones"][0]["id"]): {
-                "start_date": date.today().isoformat(),
-                "due_date": new_deadline.isoformat(),
-            }
-        },
         "explanation": "The unfinished publication task is proposed for the extended date.",
     }
 
@@ -762,12 +750,6 @@ def test_rejected_ai_replan_and_false_saved_claim_leave_database_unchanged(works
     due = snapshot["project"]["deadline"]
     wire = {
         "task_dates": task_dates,
-        "milestone_dates": {
-            str(snapshot["milestones"][0]["id"]): {
-                "start_date": date.today().isoformat(),
-                "due_date": due,
-            }
-        },
         "explanation": "I moved and saved all task dates.",
     }
 
@@ -789,12 +771,6 @@ def test_replan_rejects_a_shortened_deadline_that_cannot_include_completed_work(
     shortened = date.today() + timedelta(days=5)
     wire = {
         "task_dates": {str(pending["id"]): shortened.isoformat()},
-        "milestone_dates": {
-            str(snapshot["milestones"][0]["id"]): {
-                "start_date": date.today().isoformat(),
-                "due_date": shortened.isoformat(),
-            }
-        },
         "explanation": "The proposed dates fit the shortened window.",
     }
 

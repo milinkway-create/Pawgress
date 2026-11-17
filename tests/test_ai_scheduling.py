@@ -798,7 +798,7 @@ def test_detail_selection_reaches_model_and_survives_approval_and_restart(tmp_pa
     assert len(ws.snapshot(pid)["milestones"]) == 6
 
 
-def test_replan_uses_compact_schedule_context_and_streams_progress():
+def test_replan_stretches_milestones_to_extended_deadline_and_streams_progress():
     from pawgress.planner import propose_replan
 
     today = date.today()
@@ -815,16 +815,22 @@ def test_replan_uses_compact_schedule_context_and_streams_progress():
         "milestones": [
             {
                 "id": 10,
-                "title": "Delivery",
+                "title": "Research",
                 "start_date": today.isoformat(),
+                "due_date": (today + timedelta(days=4)).isoformat(),
+            },
+            {
+                "id": 11,
+                "title": "Delivery",
+                "start_date": (today + timedelta(days=5)).isoformat(),
                 "due_date": old_deadline.isoformat(),
-            }
+            },
         ],
         "tasks": [
             {
                 "id": 20,
                 "title": "Prepare final materials",
-                "milestone_id": 10,
+                "milestone_id": 11,
                 "due_date": old_deadline.isoformat(),
                 "status": "in_progress",
                 "skipped": False,
@@ -837,11 +843,8 @@ def test_replan_uses_compact_schedule_context_and_streams_progress():
         "chat_history": [{"irrelevant": "conversation omitted"}],
     }
     proposal = {
-        "task_dates": {"20": (today + timedelta(days=28)).isoformat()},
-        "milestone_dates": {
-            "10": {"start_date": today.isoformat(), "due_date": new_deadline.isoformat()}
-        },
-        "explanation": "Proposed dates leave time to finish and review the campaign.",
+        "task_dates": {"20": (new_deadline - timedelta(days=1)).isoformat()},
+        "explanation": "Proposed dates extend the delivery window.",
     }
 
     class ReplanClient:
@@ -869,6 +872,144 @@ def test_replan_uses_compact_schedule_context_and_streams_progress():
     assert "focus_sessions" not in prompt
     assert "chat_history" not in prompt
     assert "depends_on" in prompt
+    assert "milestone_dates" not in client.request["format"]["properties"]
     assert client.request["stream"] is True
     assert client.request["options"]["num_predict"] <= 2048
-    assert updates and result["deadline"] == new_deadline.isoformat()
+    assert updates
+    assert result["deadline"] == new_deadline.isoformat()
+    assert result["milestone_dates"]["11"]["due_date"] == new_deadline.isoformat()
+    lengths = [
+        (date.fromisoformat(window["due_date"]) - date.fromisoformat(window["start_date"])).days + 1
+        for window in result["milestone_dates"].values()
+    ]
+    assert max(lengths) - min(lengths) <= 1
+
+
+def test_shortened_deadline_keeps_completed_task_and_fits_in_progress_work():
+    from pawgress.planner import propose_replan
+
+    today = date.today()
+    old_deadline = today + timedelta(days=20)
+    new_deadline = today + timedelta(days=10)
+    completed_due = (today + timedelta(days=2)).isoformat()
+    snapshot = {
+        "project": {
+            "id": 8,
+            "display_name": "Class project",
+            "goal": "Finish the class project",
+            "start_date": today.isoformat(),
+            "deadline": old_deadline.isoformat(),
+        },
+        "milestones": [
+            {
+                "id": 30,
+                "title": "Research",
+                "start_date": today.isoformat(),
+                "due_date": (today + timedelta(days=9)).isoformat(),
+            },
+            {
+                "id": 31,
+                "title": "Final delivery",
+                "start_date": (today + timedelta(days=10)).isoformat(),
+                "due_date": old_deadline.isoformat(),
+            },
+        ],
+        "tasks": [
+            {
+                "id": 40,
+                "title": "Complete research",
+                "milestone_id": 30,
+                "due_date": completed_due,
+                "status": "done",
+                "skipped": False,
+                "duration_days": 1,
+                "depends_on": [],
+            },
+            {
+                "id": 41,
+                "title": "Submit final work",
+                "milestone_id": 31,
+                "due_date": old_deadline.isoformat(),
+                "status": "in_progress",
+                "skipped": False,
+                "duration_days": 1,
+                "depends_on": [],
+            },
+        ],
+    }
+    proposal = {
+        "task_dates": {"41": (today + timedelta(days=9)).isoformat()},
+        "explanation": "Proposed dates fit the shorter deadline.",
+    }
+
+    class ReplanClient:
+        last_metrics = {}
+
+        def chat(self, **kwargs):
+            return {"role": "assistant", "content": json.dumps(proposal)}
+
+    result = propose_replan(
+        snapshot,
+        new_deadline.isoformat(),
+        client=ReplanClient(),
+        as_of=today,
+    )
+
+    assert result["task_dates"] == proposal["task_dates"]
+    assert "40" not in result["task_dates"]
+    assert snapshot["tasks"][0]["due_date"] == completed_due
+    assert snapshot["tasks"][0]["status"] == "done"
+    assert snapshot["tasks"][1]["status"] == "in_progress"
+    assert result["milestone_dates"]["31"]["due_date"] == new_deadline.isoformat()
+    milestone_lengths = [
+        (date.fromisoformat(window["due_date"]) - date.fromisoformat(window["start_date"])).days + 1
+        for window in result["milestone_dates"].values()
+    ]
+    assert max(milestone_lengths) - min(milestone_lengths) <= 1
+
+
+def test_shortening_deadline_is_rejected_if_it_would_move_completed_work():
+    from pawgress.planner import PlanValidationError, propose_replan
+
+    today = date.today()
+    snapshot = {
+        "project": {
+            "id": 9,
+            "display_name": "Locked work",
+            "goal": "Preserve completed work",
+            "start_date": today.isoformat(),
+            "deadline": (today + timedelta(days=30)).isoformat(),
+        },
+        "milestones": [
+            {
+                "id": 50,
+                "title": "Completed phase",
+                "start_date": today.isoformat(),
+                "due_date": (today + timedelta(days=30)).isoformat(),
+            }
+        ],
+        "tasks": [
+            {
+                "id": 60,
+                "title": "Already completed",
+                "milestone_id": 50,
+                "due_date": (today + timedelta(days=15)).isoformat(),
+                "status": "done",
+                "skipped": False,
+                "duration_days": 1,
+                "depends_on": [],
+            }
+        ],
+    }
+
+    class NeverCalled:
+        def chat(self, **kwargs):
+            pytest.fail("A conflicting completed task must be detected before calling the model.")
+
+    with pytest.raises(PlanValidationError, match="saved task date was kept unchanged"):
+        propose_replan(
+            snapshot,
+            (today + timedelta(days=10)).isoformat(),
+            client=NeverCalled(),
+            as_of=today,
+        )

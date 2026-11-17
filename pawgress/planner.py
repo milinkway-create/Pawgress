@@ -851,21 +851,89 @@ def generate_plan(
     raise AssertionError("Unreachable")
 
 
+def _replan_milestone_dates(snapshot, project_start, project_deadline):
+    """Evenly fit milestone windows to the new deadline, retaining protected task dates."""
+    milestones = snapshot["milestones"]
+    if not milestones:
+        raise PlanValidationError("The project has no milestones to replan.")
+    total_days = (project_deadline - project_start).days + 1
+    if total_days < len(milestones):
+        raise PlanValidationError(
+            f"The new {total_days}-day project window cannot fit {len(milestones)} milestones. "
+            "Keep a later deadline or reduce the number of milestones."
+        )
+    base_days, extra_days = divmod(total_days, len(milestones))
+    tasks_by_milestone = {}
+    for task in snapshot["tasks"]:
+        tasks_by_milestone.setdefault(task["milestone_id"], []).append(task)
+
+    dates = {}
+    cursor = project_start
+    for index, milestone in enumerate(milestones):
+        days = base_days + (1 if index < extra_days else 0)
+        start = cursor
+        end = start + timedelta(days=days - 1)
+        protected = [
+            task
+            for task in tasks_by_milestone.get(milestone["id"], [])
+            if task["status"] == "done" or task.get("skipped")
+        ]
+        if protected:
+            locked_starts = [
+                calendar_day(task["due_date"], "Protected task date")
+                - timedelta(days=task.get("duration_days", 1) - 1)
+                for task in protected
+            ]
+            locked_ends = [
+                calendar_day(task["due_date"], "Protected task date") for task in protected
+            ]
+            latest_locked = max(locked_ends)
+            if latest_locked > project_deadline:
+                raise PlanValidationError(
+                    f"Milestone '{milestone['title']}' contains completed or unnecessary work "
+                    f"dated {latest_locked.isoformat()}, after the proposed deadline "
+                    f"{project_deadline.isoformat()}. Its saved task date was kept unchanged."
+                )
+            start = min(start, min(locked_starts))
+            end = max(end, latest_locked)
+        dates[str(milestone["id"])] = {
+            "start_date": start.isoformat(),
+            "due_date": end.isoformat(),
+        }
+        cursor += timedelta(days=days)
+    dates[str(milestones[-1]["id"])]["due_date"] = project_deadline.isoformat()
+    return dates
+
+
 def propose_replan(
     snapshot, deadline, *, model=DEFAULT_MODEL, client=None, as_of=None, on_progress=None
 ):
-    """Ask AI for dates for existing unfinished work, without replacing IDs or completed work."""
+    """Ask AI to reschedule unfinished tasks; Python owns milestone boundaries."""
     project = snapshot["project"]
-    deadline_day = planning_window(deadline, project.get("start_date"))[0]
+    deadline_day, project_start = planning_window(deadline, project.get("start_date"))
+    if project_start is None:
+        existing_starts = [
+            calendar_day(m["start_date"], "Milestone start")
+            for m in snapshot["milestones"]
+            if m.get("start_date")
+        ]
+        existing_starts.extend(
+            calendar_day(t["due_date"], "Task deadline")
+            - timedelta(days=t.get("duration_days", 1) - 1)
+            for t in snapshot["tasks"]
+        )
+        project_start = min(existing_starts) if existing_starts else date.today()
+        if deadline_day < project_start:
+            raise PlanValidationError("The proposed deadline is before the project start date.")
     today = date.today() if as_of is None else date.fromisoformat(str(as_of))
     pending = [t for t in snapshot["tasks"] if t["status"] != "done" and not t.get("skipped")]
     if pending and deadline_day < today:
         raise PlanValidationError("The proposed deadline has passed. Choose a feasible date.")
-    tasks = {t["id"]: t for t in snapshot["tasks"]}
     phases = {m["id"]: m for m in snapshot["milestones"]}
+    milestone_dates = _replan_milestone_dates(snapshot, project_start, deadline_day)
     schema = {
         "type": "object",
-        "required": ["task_dates", "milestone_dates", "explanation"],
+        "required": ["task_dates", "explanation"],
         "properties": {
             "explanation": {"type": "string", "maxLength": 160},
             "task_dates": {
@@ -874,36 +942,18 @@ def propose_replan(
                 "required": [str(t["id"]) for t in pending],
                 "additionalProperties": False,
             },
-            "milestone_dates": {
-                "type": "object",
-                "properties": {
-                    str(m): {
-                        "type": "object",
-                        "required": ["start_date", "due_date"],
-                        "properties": {
-                            "start_date": {"type": "string"},
-                            "due_date": {"type": "string"},
-                        },
-                        "additionalProperties": False,
-                    }
-                    for m in phases
-                },
-                "required": list(map(str, phases)),
-                "additionalProperties": False,
-            },
         },
         "additionalProperties": False,
     }
 
-    # Keep the model prompt focused on the facts needed for a schedule. Full
-    # snapshots also contain chat, focus, reward, and UI state that add tokens
-    # without helping the date proposal.
+    # Keep the model prompt focused on schedule facts. Chat, focus, reward, and
+    # UI state increase latency but are not inputs to a date-only proposal.
     context = {
         "project": {
             "id": project.get("id"),
             "name": project.get("display_name") or project.get("name"),
             "goal": project.get("goal"),
-            "start_date": project.get("start_date"),
+            "start_date": project_start.isoformat(),
             "saved_deadline": project.get("deadline"),
             "proposed_deadline": deadline_day.isoformat(),
         },
@@ -911,8 +961,9 @@ def propose_replan(
             {
                 "id": phase["id"],
                 "title": phase["title"],
-                "start_date": phase.get("start_date"),
-                "due_date": phase["due_date"],
+                "current_start": phase.get("start_date"),
+                "current_due": phase["due_date"],
+                "proposed_window": milestone_dates[str(phase["id"])],
             }
             for phase in snapshot["milestones"]
         ],
@@ -935,13 +986,13 @@ def propose_replan(
         ],
     }
     prompt = (
-        "Replan dates only for this saved project. Return JSON only. Keep task and milestone IDs, "
-        "titles, milestone membership, task statuses, completed task dates, and skipped task dates unchanged. "
-        "Schedule unfinished required work no earlier than today, within its milestone, and after every "
-        "prerequisite finishes. Keep all milestones between the project start and proposed deadline. "
-        "Use the saved task durations and dependencies; preserve legitimate parallel work. "
-        "Explain the proposal in one short sentence of at most 160 characters. Label all dates as proposed. "
-        "Do not say or imply that any changes have been saved or applied. "
+        "Replan dates only for this saved project. Return JSON with task_dates and one brief explanation. "
+        "Python assigns the proposed milestone windows shown below; do not return or change milestone dates. "
+        "Keep every task, ID, title, milestone membership, status, and estimate. Keep completed and "
+        "unnecessary task dates unchanged. Reschedule unfinished tasks within their proposed milestone "
+        "windows, after their prerequisites finish, while preserving legitimate parallel work. "
+        "Do not remove tasks, change task states, or claim changes were saved. "
+        "The user must approve these proposed dates before anything is saved. "
         f"Today: {today}. Schedule data: {json.dumps(context, separators=(',', ':'), default=str)}"
     )
     active = client or OllamaClient()
@@ -962,6 +1013,8 @@ def propose_replan(
         )
     try:
         raw = json.loads(response.get("message", response)["content"])
+        if set(raw) != {"task_dates", "explanation"}:
+            raise ValueError("Proposal must contain only task dates and a short explanation.")
         explanation = raw.get("explanation")
         if not isinstance(explanation, str) or not explanation.strip():
             raise ValueError("Proposal needs a short explanation.")
@@ -973,19 +1026,13 @@ def propose_replan(
             raw["explanation"] = (
                 "These are proposed dates only. The saved project remains unchanged until you approve them."
             )
-        from .validation import calendar_day
-
-        if set(raw["task_dates"]) != {str(t["id"]) for t in pending} or set(
-            raw["milestone_dates"]
-        ) != set(map(str, phases)):
-            raise ValueError(
-                "Proposal must cover existing milestones and unfinished tasks exactly."
-            )
+        if set(raw["task_dates"]) != {str(t["id"]) for t in pending}:
+            raise ValueError("Proposal must cover every unfinished task exactly.")
         edited = []
         for mid, phase in phases.items():
-            dates = raw["milestone_dates"][str(mid)]
+            dates = milestone_dates[str(mid)]
             children = []
-            for task in tasks.values():
+            for task in snapshot["tasks"]:
                 if task["milestone_id"] != mid:
                     continue
                 protected = task["status"] == "done" or task.get("skipped")
@@ -1002,6 +1049,10 @@ def propose_replan(
                 start_date=project.get("start_date"),
             )
             _check_final_milestone_deadline(plan, deadline_day)
-        return {**raw, "deadline": deadline_day.isoformat()}
+        return {
+            **raw,
+            "milestone_dates": milestone_dates,
+            "deadline": deadline_day.isoformat(),
+        }
     except (KeyError, TypeError, ValueError) as exc:
         raise PlanValidationError(f"Replanning proposal is invalid: {exc}") from exc
