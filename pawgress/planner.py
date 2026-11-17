@@ -915,9 +915,7 @@ def _fit_replan_task_dates(snapshot, proposed_dates, milestone_dates, today, pro
         for task in tasks
         if task["status"] == "done" or task.get("skipped")
     }
-    remaining = [
-        task for task in tasks if task["status"] != "done" and not task.get("skipped")
-    ]
+    remaining = [task for task in tasks if task["status"] != "done" and not task.get("skipped")]
 
     while remaining:
         scheduled = False
@@ -956,9 +954,7 @@ def _fit_replan_task_dates(snapshot, proposed_dates, milestone_dates, today, pro
                     "and the selected deadline."
                 )
 
-            candidate = calendar_day(
-                proposed_dates[str(task["id"])], "Proposed task deadline"
-            )
+            candidate = calendar_day(proposed_dates[str(task["id"])], "Proposed task deadline")
             due_dates[task["id"]] = min(max(candidate, earliest_due), window_end)
             remaining.remove(task)
             scheduled = True
