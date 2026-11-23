@@ -117,6 +117,14 @@ def _reported_completion(message: str, tasks: list[dict]) -> tuple[str, list[dic
         return None
     text = re.sub(r"\s+", " ", message.strip().rstrip(".!。！"))
     folded = text.casefold()
+    # People often omit question marks in chat. Keep ordinary progress questions
+    # such as "what have I done so far" on the AI question path.
+    if re.match(
+        r"^(?:what|which|who|when|where|why|how|tell me|show me|can you|could you|"
+        r"do you|did i|have i)\b",
+        folded,
+    ):
+        return None
     prefixes = (
         "i have finished the task ",
         "i've finished the task ",
