@@ -132,10 +132,16 @@ def draw_pet(
     growth_class = f"growth-{growth_label.lower()}"
     world = f"world-{stage}.png" if outside else "room.png"
     extra = ""
+    toy_level = min(3, max(0, int(upgrades.get("toy", 0))))
     if not outside:
         for owned, file, css, alt in (
             (upgrades.get("house", 0) > 0, "item-bed.png", "pg-bed", "Redeemed cozy bed"),
-            (upgrades.get("toy", 0) > 0, "item-ball.png", "pg-ball", "Redeemed toy ball"),
+            (
+                toy_level > 0,
+                f"pet-ball-level-{toy_level}.webp",
+                "pg-ball",
+                f"Level {toy_level} redeemed toy ball",
+            ),
             (
                 state == "feeding",
                 "item-treat.png",
@@ -164,7 +170,6 @@ def draw_pet(
         f'src="{asset(pet_growth_image(pet["type"], growth_level).name)}" '
         f'alt="{name}, {growth_label} {pet["type"]}, {state_alt}">'
     )
-    toy_level = min(3, max(0, int(upgrades.get("toy", 0))))
     decoration_level = min(3, max(0, int(upgrades.get("decoration", 0))))
     room_features = ""
     if not outside and decoration_level:
@@ -179,7 +184,7 @@ def draw_pet(
             f'aria-label="Complete pet toy collection" '
             f"style=\"--pet-toy-sprite: url('{asset('pet-toys-sprite.svg')}')\">{toys}</div>"
         )
-    if upgrades.get("toy", 0) > 0:
+    if toy_level > 0:
         extra = extra.replace('class="pg-ball"', f'class="pg-ball pg-toy-level-{toy_level}"')
     house_level = min(3, max(0, int(upgrades.get("house", 0))))
     house_features = ""
@@ -928,11 +933,16 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
         if project_id:
             st.html(f'<div id="pet-chat-{project_id}"></div>')
             with st.container(key="chat_pet_scene"):
-                draw_pet(
-                    "idle",
-                    companion,
-                    pet.get("room", "Inside"),
-                    ws.pet_upgrades(project_id),
+                growth_level = min(2, max(0, int(companion.get("growth_stage", 0))))
+                growth_label = PET_GROWTH_STAGES[growth_level]
+                st.html(
+                    f'<div class="pg-chat-pet-card" data-growth-stage="{growth_label.lower()}" '
+                    f'aria-label="{escape(pet["name"])} at the {growth_label} growth stage">'
+                    f'<img src="{asset(pet_growth_image(pet["type"], growth_level).name)}" '
+                    f'alt="{escape(pet["name"])}, {growth_label} companion">'
+                    f'<div class="pg-chat-pet-name">{escape(pet["name"])} '
+                    f"<span>· {growth_label}</span></div>"
+                    "</div>"
                 )
         eyebrow("YOUR PET COMPANION" if pet else "YOUR PROJECT AGENT")
         st.subheader(f"Chat with {pet['name']}" if pet else "Plan with Pawgress")
@@ -1374,6 +1384,22 @@ def house_page(project_id, read_only=False):
             else "Add required tasks to start your pet’s growth journey."
         )
         st.progress(completed_tasks / total_tasks if total_tasks else 0.0)
+        growth_steps = []
+        for level, stage_name in enumerate(PET_GROWTH_STAGES):
+            earned = level <= growth_level
+            current = level == growth_level
+            growth_steps.append(
+                f'<div class="pg-growth-step {"earned" if earned else "locked"} '
+                f'{"current" if current else ""}">'
+                f'<img src="{asset(pet_growth_image(pet["type"], level).name)}" '
+                f'alt="{stage_name} pet stage"><span>{stage_name}</span></div>'
+            )
+        st.html(
+            f'<div class="pg-growth-track" role="group" '
+            f'aria-label="{escape(pet["name"])} growth stages">'
+            + '<span class="pg-growth-connector"></span>'.join(growth_steps)
+            + "</div>"
+        )
         st.caption(
             "Your pet grows to Youth after one-third of required tasks are completed, "
             "and to Grown when all required tasks are complete. Focus sessions celebrate effort "
@@ -1481,7 +1507,7 @@ def house_page(project_id, read_only=False):
             "Choose a little upgrade for your pet's room. Each price is paid with treat points."
         )
         descriptions = {
-            "toy": "Level 1 adds a soft shadow; level 2 makes the ball larger; level 3 adds a warm glow.",
+            "toy": "Each level equips a new plush ball: blue and cream, teal and yellow, then a pastel paw-print ball.",
             "house": (
                 "The first upgrade places the cozy bed and a little wall shelf."
                 if house_level == 0
@@ -1493,7 +1519,7 @@ def house_page(project_id, read_only=False):
             ),
             "decoration": "One purchase places a plush bone, catnip fish, and yarn ball in the room.",
         }
-        images = {"toy": "item-ball.webp", "house": "item-bed.webp"}
+        images = {"house": "item-bed.webp"}
         labels = {
             "toy": "Playful ball",
             "house": "Cozy bed & room",
@@ -1519,7 +1545,13 @@ def house_page(project_id, read_only=False):
                             f"""<div class="pg-shop-toys" role="img" aria-label="Plush bone, fish, and yarn ball" style="--pet-toy-sprite:url('{asset("pet-toys-sprite.svg")}')"><span class="pg-pet-toy pg-pet-toy-bone"></span><span class="pg-pet-toy pg-pet-toy-fish"></span><span class="pg-pet-toy pg-pet-toy-yarn"></span></div>"""
                         )
                     else:
-                        st.image(str(ROOT / "assets" / images[item]), width=74)
+                        preview_level = max(1, min(max_level, level + 1)) if item == "toy" else 0
+                        image_name = (
+                            f"pet-ball-level-{preview_level}.webp"
+                            if item == "toy"
+                            else images[item]
+                        )
+                        st.image(str(ROOT / "assets" / image_name), width=74)
                     st.markdown(f"**{labels[item]}**")
                     if item == "decoration":
                         st.caption("In the room" if owned else "One-time room decoration")

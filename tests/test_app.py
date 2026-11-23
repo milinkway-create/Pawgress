@@ -532,6 +532,8 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     assert "data:image/webp;base64," in scene
     assert 'class="pg-bed"' in scene
     assert 'class="pg-ball pg-toy-level-2"' in scene
+    assert app_module.asset("pet-ball-level-2.webp") in scene
+    assert app_module.asset("pet-ball-level-1.webp") not in scene
     assert 'class="pg-treat"' in scene
     assert 'class="pg-room-feature pg-decor-toys"' in scene
     assert 'class="pg-room-shelf"' in scene
