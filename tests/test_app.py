@@ -93,6 +93,19 @@ def test_pet_events_and_unlock_progress_follow_saved_project_state(workspace):
     assert workspace.companion(pid)["treats"] == 1
 
 
+def test_pet_panel_shows_saved_growth_stage_and_live_task_progress(workspace):
+    pid = create_project(workspace, "dog", "Mochi")
+    task = workspace.snapshot(pid)["tasks"][0]
+    workspace.update_task(pid, task["id"], "done")
+
+    app = run_app()
+    navigate(app, "Mochi's House")
+
+    assert any("Mochi is growing · Youth" in item.value for item in app.markdown)
+    assert any("Current project completion: 1/2 required tasks" in item.value for item in app.caption)
+    assert not app.exception
+
+
 def test_focus_save_triggers_project_pet_celebration(workspace):
     pid = create_project(workspace, "dog", "Maple")
     task_id = workspace.snapshot(pid)["tasks"][0]["id"]
@@ -470,7 +483,8 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
 
     scene = rendered[0]
     assert 'class="pg-scene inside pg-pet-feeding"' in scene
-    assert 'class="pg-companion pg-cat "' in scene
+    assert 'class="pg-companion pg-cat growth-baby "' in scene
+    assert 'data-growth-stage="baby"' in scene
     assert "cat_companion.webp" not in scene
     assert "data:image/webp;base64," in scene
     assert 'class="pg-bed"' in scene
