@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from pawgress.agent import AgentError, ask_project_agent, check_schedule, fixture_schedule_reader
-from pawgress.app import _reported_completion
+from pawgress.app import _requested_task_status
 from pawgress.db import PawgressDB
 from pawgress.model_client import OllamaClient
 from pawgress.ui_backend import Workspace
@@ -82,14 +82,32 @@ def test_chat_completion_intent_requires_an_exact_saved_task(message):
         {"id": 1, "title": "Draft"},
         {"id": 2, "title": "Draft campaign"},
     ]
-    candidate, matches = _reported_completion(message, tasks)
+    candidate, status, matches = _requested_task_status(message, tasks)
     assert candidate.casefold() == "draft"
+    assert status == "done"
     assert [task["id"] for task in matches] == [1]
+
+
+@pytest.mark.parametrize(
+    "message, expected_status",
+    [
+        ("Can you mark Prepare final deliverables as in progress?", "in_progress"),
+        ("Set Prepare final deliverables to blocked", "blocked"),
+        ("Change task Prepare final deliverables to to do", "not_started"),
+        ("Prepare final deliverables is done", "done"),
+    ],
+)
+def test_chat_status_commands_match_explicit_task_and_status(message, expected_status):
+    tasks = [{"id": 243, "title": "Prepare final deliverables"}]
+    title, status, matches = _requested_task_status(message, tasks)
+    assert title.casefold() == "prepare final deliverables"
+    assert status == expected_status
+    assert [task["id"] for task in matches] == [243]
 
 
 def test_chat_completion_intent_does_not_act_on_questions_or_ambiguous_titles():
     tasks = [{"id": 1, "title": "Draft"}, {"id": 2, "title": "Draft"}]
-    assert _reported_completion("Is Draft complete?", tasks) is None
+    assert _requested_task_status("Is Draft complete?", tasks) is None
     for question in (
         "what i have done so far",
         "what have I done so far",
@@ -97,11 +115,12 @@ def test_chat_completion_intent_does_not_act_on_questions_or_ambiguous_titles():
         "tell me what I have completed",
         "what should I work on next",
     ):
-        assert _reported_completion(question, tasks) is None
-    candidate, matches = _reported_completion("Draft is finished", tasks)
+        assert _requested_task_status(question, tasks) is None
+    candidate, status, matches = _requested_task_status("Draft is finished", tasks)
     assert candidate == "Draft"
+    assert status == "done"
     assert [task["id"] for task in matches] == [1, 2]
-    assert _reported_completion("I completed Draft campaign", tasks)[1] == []
+    assert _requested_task_status("I completed Draft campaign", tasks)[2] == []
 
 
 def test_agent_context_connects_tasks_to_prerequisites_and_required_project_progress():
@@ -555,6 +574,51 @@ def test_natural_progress_question_is_answered_by_agent_not_task_command(
     assert ws.chat_history(pid)[-1]["content"] == "Here are your completed tasks so far."
 
 
+def test_chat_can_reopen_a_completed_task_as_in_progress_and_timeline_stays_synced(
+    saved_workspace, monkeypatch
+):
+    ws, _ = saved_workspace
+    start = date.today()
+    due = start + timedelta(days=20)
+    pid = ws.save_plan(
+        "Prepare project deliverables",
+        due,
+        {
+            "milestones": [
+                {
+                    "title": "Final review",
+                    "start_date": start.isoformat(),
+                    "due_date": due.isoformat(),
+                    "tasks": [{"title": "Prepare final deliverables", "due_date": due.isoformat()}],
+                }
+            ]
+        },
+        title="Deliverables project",
+        draft_token="deliverables-status-update",
+        start_date=start,
+    )
+    task = ws.snapshot(pid)["tasks"][0]
+    ws.update_task(pid, task["id"], "done")
+    earned_before = ws.companion(pid)["treats"]
+
+    def chat(self, **kwargs):
+        pytest.fail("An explicit status request should use the saved task controls directly.")
+
+    monkeypatch.setattr(OllamaClient, "chat", chat)
+    app = run_app()
+    send_chat(app, "Can you mark Prepare final deliverables as in progress?")
+
+    assert not app.exception
+    assert ws.snapshot(pid)["tasks"][0]["status"] == "in_progress"
+    assert ws.companion(pid)["treats"] == earned_before
+    reply = ws.chat_history(pid)[-1]["content"]
+    assert reply == "Updated — **Prepare final deliverables** is now **In progress**."
+    assert "task_id" not in reply and "dependency" not in reply.lower()
+
+    navigate(app, "Timeline & Focus")
+    assert app.selectbox(key=f"task_status_{pid}_{task['id']}").value == "in_progress"
+
+
 def test_pet_chat_marks_the_exact_selected_project_task_complete(saved_workspace, monkeypatch):
     ws, other_project_id = saved_workspace
     due = date.today() + timedelta(days=24)
@@ -638,7 +702,7 @@ def test_pet_chat_completion_does_not_override_unmet_prerequisites(saved_workspa
     assert ws.companion(pid)["treats"] == 0
     assert not calls
     assert "Complete or skip prerequisite(s) first: Research" in ws.chat_history(pid)[-1]["content"]
-    assert "No change was saved" in ws.chat_history(pid)[-1]["content"]
+    assert "I haven’t changed anything" in ws.chat_history(pid)[-1]["content"]
 
 
 def test_empty_budget_response_gets_one_concise_retry_using_same_fresh_context():

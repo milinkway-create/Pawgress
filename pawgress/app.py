@@ -111,109 +111,67 @@ def asset(name: str | Path) -> str:
     return f"data:{mime};base64," + b64encode(path.read_bytes()).decode("ascii")
 
 
-def _reported_completion(message: str, tasks: list[dict]) -> tuple[str, list[dict]] | None:
-    """Match an explicit completion statement to exact task titles in this project."""
-    if not isinstance(message, str) or "?" in message or "？" in message:
+def _requested_task_status(message: str, tasks: list[dict]) -> tuple[str, str, list[dict]] | None:
+    """Parse explicit task-status requests and match titles only in this project."""
+    if not isinstance(message, str) or not message.strip():
         return None
-    text = re.sub(r"\s+", " ", message.strip().rstrip(".!。！"))
-    folded = text.casefold()
-    # People often omit question marks in chat. Keep ordinary progress questions
-    # such as "what have I done so far" on the AI question path.
-    if re.match(
-        r"^(?:what|which|who|when|where|why|how|tell me|show me|can you|could you|"
-        r"do you|did i|have i)\b",
-        folded,
-    ):
-        return None
-    prefixes = (
-        "i have finished the task ",
-        "i've finished the task ",
-        "i finished the task ",
-        "i have completed the task ",
-        "i've completed the task ",
-        "i completed the task ",
-        "i have finished ",
-        "i've finished ",
-        "i finished ",
-        "i have completed ",
-        "i've completed ",
-        "i completed ",
-        "finished the task ",
-        "completed the task ",
-        "finished task ",
-        "completed task ",
-        "mark the task ",
-        "mark task ",
-        "the task ",
-        "task ",
-        "mark ",
-        "我已经完成了任务",
-        "我完成了任务",
-        "我刚完成了任务",
-        "我做完了任务",
+    text = re.sub(r"\s+", " ", message.strip())
+    text = text.rstrip(".!?。！？")
+    status_pattern = (
+        r"in[ -]+progress|not[ -]+started|to[ -]+do|todo|blocked|"
+        r"completed|complete|finished|done"
     )
-    suffixes = (
-        " has been completed",
-        " is now complete",
-        " is now completed",
-        " is completed",
-        " is complete",
-        " is finished",
-        " is done",
-        " was completed",
-        " was complete",
-        " was finished",
-        " was done",
-        " as completed",
-        " as complete",
-        " as finished",
-        " as done",
-        " completed",
-        " finished",
-        " complete",
-        " done",
-        "已完成",
-        "完成了",
-        "做完了",
+    status_values = {
+        "in progress": "in_progress",
+        "in-progress": "in_progress",
+        "not started": "not_started",
+        "not-started": "not_started",
+        "to do": "not_started",
+        "to-do": "not_started",
+        "todo": "not_started",
+        "blocked": "blocked",
+        "completed": "done",
+        "complete": "done",
+        "finished": "done",
+        "done": "done",
+    }
+    patterns = (
+        re.compile(
+            rf"^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+            rf"(?:mark|set|change|update)\s+(?:the\s+)?(?:task\s+)?(?P<title>.+?)"
+            rf"\s+(?:(?:as|to)\s+)?(?P<status>{status_pattern})$",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"^(?:(?:i\s+have|i've|i)\s+)?(?:finished|completed)\s+"
+            r"(?:the\s+)?(?:task\s+)?(?P<title>.+)$",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            rf"^(?:the\s+)?(?:task\s+)?(?P<title>.+?)\s+(?:is|was)\s+"
+            rf"(?P<status>{status_pattern})$",
+            re.IGNORECASE,
+        ),
     )
+    status_phrase = None
     candidate = None
-    for prefix in prefixes:
-        if folded.startswith(prefix):
-            candidate = text[len(prefix) :].strip()
-            break
+    for index, pattern in enumerate(patterns):
+        match = pattern.fullmatch(text)
+        if not match:
+            continue
+        candidate = match.group("title").strip(" \t\n\"'`“”‘’:,-")
+        status_phrase = match.groupdict().get("status") or ("done" if index == 1 else None)
+        break
+    if not candidate or not status_phrase:
+        return None
+    requested_status = status_values[re.sub(r"\s+", " ", status_phrase.casefold())]
 
     def normalize(value: str) -> str:
         return " ".join(re.sub(r"[^\w]+", " ", value.casefold()).split())
 
-    def clean(value: str) -> str:
-        value = re.sub(r"^(?:the\s+)?task\s+", "", value, flags=re.IGNORECASE)
-        value = re.sub(r"\s+task$", "", value, flags=re.IGNORECASE)
-        return value.strip(" \t\n\"'`“”‘’:,-")
-
-    if candidate is None:
-        for suffix in suffixes:
-            if folded.endswith(suffix):
-                candidate = text[: -len(suffix)].strip()
-                break
-    if candidate is None:
-        return None
-
-    candidate = clean(candidate)
-
-    def exact_matches(value: str) -> list[dict]:
-        key = normalize(value)
-        return [task for task in tasks if key and normalize(task.get("title", "")) == key]
-
-    matches = exact_matches(candidate)
-    if matches:
-        return candidate, matches
-    for suffix in suffixes:
-        if candidate.casefold().endswith(suffix):
-            shorter = clean(candidate[: -len(suffix)])
-            matches = exact_matches(shorter)
-            if matches:
-                return shorter, matches
-    return candidate, []
+    key = normalize(candidate)
+    matches = [task for task in tasks if key and normalize(task.get("title", "")) == key]
+    return candidate, requested_status, matches
 
 
 def _completion_chat_reply(project_id: int, task_id: int, earned_before: set[int]) -> str:
@@ -1102,9 +1060,9 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
         eyebrow("YOUR PET COMPANION" if pet else "YOUR PROJECT AGENT")
         st.subheader(f"Chat with {pet['name']}" if pet else "Plan with Pawgress")
         st.caption(
-            "Ask about priorities near your deadline, steps for a task, or anything else. "
-            "I use this project's latest saved details and can offer advice. To update a task, "
-            "say “I finished [exact task name]”; I’ll only save an exact match."
+            "Ask about your progress, priorities, or task steps. I use this project's latest "
+            "saved details. To update a task, say “Mark [exact task name] as in progress” "
+            "or name one of its four statuses."
         )
         history = ws.chat_history(project_id) if project_id else []
         last_reply = history[-1] if history else {}
@@ -1197,16 +1155,15 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 retry = True
             if not retry:
                 ws.append_chat(project_id, "user", prompt)
-                claim = _reported_completion(prompt, ws.snapshot(project_id)["tasks"])
-                if claim:
-                    claimed_title, matches = claim
+                request = _requested_task_status(prompt, ws.snapshot(project_id)["tasks"])
+                if request:
+                    claimed_title, requested_status, matches = request
                     if len(matches) != 1:
                         snapshot = ws.snapshot(project_id)
                         if not matches:
                             answer = (
-                                f'I couldn\'t find an exact task named "{claimed_title}" in '
-                                f"this project. No task was changed. Please use the task name "
-                                "shown in Timeline & Focus."
+                                f"I couldn't find “{claimed_title}” in this project. "
+                                "Please check the task name in Timeline & Focus. I haven’t changed anything."
                             )
                         else:
                             milestone_titles = {
@@ -1218,35 +1175,51 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                                 for task in matches
                             )
                             answer = (
-                                f'I found more than one task named "{claimed_title}" '
-                                f"({locations}). Which one did you finish? No task was changed."
+                                f"I found more than one task named “{claimed_title}” "
+                                f"({locations}). Which one do you mean? I haven’t changed anything."
                             )
                         ws.append_chat(project_id, "assistant", answer)
                         st.rerun()
                     task = matches[0]
-                    if task["status"] == "done":
+                    status_label = STATUS_LABELS[requested_status]
+                    if task["status"] == requested_status:
                         ws.append_chat(
                             project_id,
                             "assistant",
-                            f'"{task["title"]}" is already marked complete. No duplicate reward was earned.',
+                            f"**{task['title']}** is already marked **{status_label}**.",
                         )
                         st.rerun()
                     earned_before = set(ws.companion(project_id).get("earned_tasks", []))
-                    if not apply_task_status(project_id, task["id"], "done"):
+                    if not apply_task_status(project_id, task["id"], requested_status):
                         error = st.session_state.pop(
                             "task_update_error", "The task could not be updated."
                         )
                         ws.append_chat(
                             project_id,
                             "assistant",
-                            f'I couldn\'t mark "{task["title"]}" complete: {error} No change was saved.',
+                            f"I couldn't update **{task['title']}**: {error} "
+                            "I haven’t changed anything.",
                         )
                         st.rerun()
-                    ws.append_chat(
-                        project_id,
-                        "assistant",
-                        _completion_chat_reply(project_id, task["id"], earned_before),
+                    saved_task = next(
+                        item
+                        for item in ws.snapshot(project_id)["tasks"]
+                        if item["id"] == task["id"]
                     )
+                    if saved_task["status"] != requested_status:
+                        ws.append_chat(
+                            project_id,
+                            "assistant",
+                            f"I couldn't confirm the update to **{task['title']}**. "
+                            "Please check its status in Timeline & Focus.",
+                        )
+                        st.rerun()
+                    answer = (
+                        _completion_chat_reply(project_id, task["id"], earned_before)
+                        if requested_status == "done"
+                        else f"Updated — **{task['title']}** is now **{status_label}**."
+                    )
+                    ws.append_chat(project_id, "assistant", answer)
                     st.session_state.pop(f"chat_error_{project_id}", None)
                     st.rerun()
             try:
