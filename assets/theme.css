@@ -226,7 +226,7 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 @media(max-width:800px) {
   .st-key-persistent_chat,.st-key-chat_panel {position:static;max-height:none;height:auto;overflow:visible;}
   .st-key-chat_panel > [data-testid="stVerticalBlock"] {height:auto;}
-  .st-key-chat_history {height:320px!important;min-height:320px!important;flex:none;}
+  .st-key-chat_history {height:220px!important;min-height:220px!important;flex:none;}
 }
 
 /* Compact native heading and row spacing keeps tasks and chat in view. */
@@ -238,8 +238,8 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 .st-key-chat_panel .pg-eyebrow{margin-bottom:.2rem}
 .st-key-chat_panel button{padding:.4rem .45rem;min-height:2.25rem}
 .st-key-chat_panel button p{font-size:.8rem!important}
-.st-key-chat_history{height:clamp(180px,calc(100vh - 590px),340px)!important}
-@media(max-width:680px){.st-key-chat_history{height:320px!important}}
+.st-key-chat_history{height:clamp(180px,calc(100vh - 630px),300px)!important}
+@media(max-width:680px){.st-key-chat_history{height:200px!important;min-height:200px!important}}
 @media(max-width:680px){.st-key-welcome_panel [data-testid="stHorizontalBlock"]{flex-direction:column-reverse}.st-key-welcome_panel [data-testid="stImage"] img{height:150px}}
 
 /* Project workflow: an accessible side assistant stacks below content on mobile. */
