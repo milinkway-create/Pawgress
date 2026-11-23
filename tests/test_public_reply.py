@@ -60,6 +60,21 @@ def test_final_envelope_is_strict_and_strips_tagged_reasoning_inside_answer():
             decode_answer(raw)
 
 
+def test_final_reply_hides_internal_task_id_annotation():
+    raw = json.dumps(
+        {
+            "answer": "Your first task is to define project scope and deliverables "
+            "(task_id: 245). It is due today."
+        }
+    )
+    assert decode_answer(raw) == (
+        "Your first task is to define project scope and deliverables. It is due today."
+    )
+    assert public_text("Start **Define scope** (task_id: 245) today.") == (
+        "Start **Define scope** today."
+    )
+
+
 def test_raw_split_think_stream_and_separate_reasoning_field_never_reach_display():
     frames = [
         {
