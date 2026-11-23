@@ -102,7 +102,9 @@ def test_pet_panel_shows_saved_growth_stage_and_live_task_progress(workspace):
     navigate(app, "Mochi's House")
 
     assert any("Mochi is growing · Youth" in item.value for item in app.markdown)
-    assert any("Current project completion: 1/2 required tasks" in item.value for item in app.caption)
+    assert any(
+        "Current project completion: 1/2 required tasks" in item.value for item in app.caption
+    )
     assert not app.exception
 
 
