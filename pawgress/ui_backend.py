@@ -29,6 +29,8 @@ from .validation import calendar_day, required_text, utc_timestamp
 _UI_LOCK = RLock()
 SAFE_PET_NAMES = ("Mochi", "Coco", "Maple", "Pip", "Sunny", "Peanut", "Olive", "Biscuit")
 PET_SHOP = {"toy": 2, "house": 3, "decoration": 2}
+PET_GROWTH_STAGES = ("Baby", "Youth", "Grown")
+
 PET_MAX_LEVELS = {"toy": 3, "house": 3, "decoration": 1}
 
 
@@ -508,11 +510,25 @@ class Workspace:
             if required and all(task["id"] in done for task in required):
                 milestones.add(milestone["id"])
         reward["earned_milestones"] = sorted(milestones)
+        required_tasks = [
+            task
+            for task in snapshot["tasks"]
+            if not task.get("skipped") and not task.get("deleted")
+        ]
+        completed_tasks = sum(task["status"] == "done" for task in required_tasks)
+        total_tasks = len(required_tasks)
+        current_level = (
+            2 if total_tasks and completed_tasks == total_tasks
+            else 1 if total_tasks and completed_tasks * 3 >= total_tasks
+            else 0
+        )
         reward.update(
             {
                 "ball": len(reward["earned_tasks"]) >= 2,
                 "bed": bool(milestones),
                 "stage": min(3, len(milestones)),
+                "growth_stage": max(int(reward.get("growth_stage", 0)), current_level),
+                "growth_percent": round(100 * completed_tasks / total_tasks) if total_tasks else 0,
             }
         )
         self._put(db, key, reward)
