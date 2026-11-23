@@ -31,7 +31,11 @@ def navigate(app, section):
 
 def send_chat(app, text):
     field = next(item for item in app.text_input if item.label == "Message your pet")
-    pet_name = next(item.label.removeprefix("Send to ") for item in app.button if item.label.startswith("Send to "))
+    pet_name = next(
+        item.label.removeprefix("Send to ")
+        for item in app.button
+        if item.label.startswith("Send to ")
+    )
     field.set_value(text)
     next(item for item in app.button if item.label == f"Send to {pet_name}").click().run()
     assert not app.exception
