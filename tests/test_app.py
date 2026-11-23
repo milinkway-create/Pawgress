@@ -60,7 +60,8 @@ def test_saved_project_has_readonly_overview_and_all_four_sections(workspace):
         "Mochi's House",
         "Project Settings",
     ]
-    assert len(app.chat_input) == 1
+    assert not app.chat_input
+    assert any(item.label == "Message your pet" for item in app.text_input)
     navigate(app, "Timeline & Focus")
     assert button(app, "Start focus session")
     task = workspace.snapshot(pid)["tasks"][0]
@@ -76,7 +77,7 @@ def test_saved_project_has_readonly_overview_and_all_four_sections(workspace):
     assert workspace.companion(pid)["treats"] == 0
     navigate(app, "Project Settings")
     assert button(app, "Save project details")
-    assert len(app.chat_input) == 1
+    assert not app.chat_input
 
 
 def test_pet_events_and_unlock_progress_follow_saved_project_state(workspace):
@@ -102,7 +103,9 @@ def test_clicking_pet_opens_a_personalized_chat_prompt(workspace):
     assert any(
         "Hi, I’m Olive. What shall we work on together?" in item.value for item in app.markdown
     )
-    assert app.chat_input
+    assert not app.chat_input
+    assert any(item.label == "Message your pet" for item in app.text_input)
+    assert any(item.value == "Olive" for item in app.caption)
     assert not app.exception
 
 
@@ -443,6 +446,14 @@ def test_pet_upgrades_have_rising_level_costs_and_one_time_complete_toy_collecti
     assert [pet_upgrade_cost("decoration", level) for level in range(2)] == [2, None]
 
 
+def test_ball_and_bed_need_progress_unlock_before_redemption(workspace):
+    pid = create_project(workspace, "cat", "Maple")
+    with pytest.raises(ValueError, match="two tasks"):
+        workspace.buy_pet_item(pid, "toy")
+    with pytest.raises(ValueError, match="Complete a milestone"):
+        workspace.buy_pet_item(pid, "house")
+
+
 def test_pet_panel_explains_treats_shows_balance_and_applies_upgrade(workspace):
     pid = create_project(workspace, "cat", "Olive")
     tasks = workspace.snapshot(pid)["tasks"]
@@ -459,8 +470,8 @@ def test_pet_panel_explains_treats_shows_balance_and_applies_upgrade(workspace):
     assert any("Reopening it does not earn another" in item.value for item in app.markdown)
     assert any("Focus sessions make your pet celebrate" in item.value for item in app.markdown)
     assert any("Earned 2 total · Spent 0 · Available 2" in item.value for item in app.caption)
-    assert any("Adds a tiny wall shelf with a plush toy." in item.value for item in app.caption)
-    button(app, "Upgrade ball · 2").click().run()
+    assert any("cozy bed and a little wall shelf" in item.value for item in app.caption)
+    button(app, "Redeem ball · 2").click().run()
 
     assert not app.exception
     assert workspace.pet_upgrades(pid)["toy"] == 1
@@ -495,13 +506,23 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     )
 
     app_module.draw_pet(
+        "idle",
+        {"stage": 1, "bed": True, "ball": True, "treats": 2},
+        "Inside",
+        {},
+    )
+    assert 'class="pg-bed"' not in rendered[-1]
+    assert 'class="pg-ball' not in rendered[-1]
+    assert 'class="pg-treat"' not in rendered[-1]
+
+    app_module.draw_pet(
         "feeding",
         {"stage": 1, "bed": True, "ball": True, "treats": 2},
         "Inside",
         {"house": 3, "toy": 2, "decoration": 1},
     )
 
-    scene = rendered[0]
+    scene = rendered[-1]
     assert 'class="pg-scene inside pg-pet-feeding"' in scene
     assert 'class="pg-companion pg-cat growth-baby "' in scene
     assert 'data-growth-stage="baby"' in scene

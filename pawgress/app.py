@@ -133,17 +133,17 @@ def draw_pet(
     world = f"world-{stage}.png" if outside else "room.png"
     extra = ""
     if not outside:
-        for unlocked, file, css, alt in (
-            (companion["bed"], "item-bed.png", "pg-bed", "Unlocked cozy bed"),
-            (companion["ball"], "item-ball.png", "pg-ball", "Unlocked toy ball"),
+        for owned, file, css, alt in (
+            (upgrades.get("house", 0) > 0, "item-bed.png", "pg-bed", "Redeemed cozy bed"),
+            (upgrades.get("toy", 0) > 0, "item-ball.png", "pg-ball", "Redeemed toy ball"),
             (
-                companion["treats"] > 0 or state == "feeding",
+                state == "feeding",
                 "item-treat.png",
                 "pg-treat",
                 "Treat bowl",
             ),
         ):
-            if unlocked:
+            if owned:
                 extra += f'<img class="{css}" src="{asset(file)}" alt="{alt}">'
     state_alt = {
         "idle": "waiting for your next step",
@@ -179,7 +179,7 @@ def draw_pet(
             f'aria-label="Complete pet toy collection" '
             f"style=\"--pet-toy-sprite: url('{asset('pet-toys-sprite.svg')}')\">{toys}</div>"
         )
-    if companion.get("ball"):
+    if upgrades.get("toy", 0) > 0:
         extra = extra.replace('class="pg-ball"', f'class="pg-ball pg-toy-level-{toy_level}"')
     house_level = min(3, max(0, int(upgrades.get("house", 0))))
     house_features = ""
@@ -927,6 +927,13 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
     with st.container(key="chat_panel"):
         if project_id:
             st.html(f'<div id="pet-chat-{project_id}"></div>')
+            with st.container(key="chat_pet_scene"):
+                draw_pet(
+                    "idle",
+                    companion,
+                    pet.get("room", "Inside"),
+                    ws.pet_upgrades(project_id),
+                )
         eyebrow("YOUR PET COMPANION" if pet else "YOUR PROJECT AGENT")
         st.subheader(f"Chat with {pet['name']}" if pet else "Plan with Pawgress")
         st.caption("Ask your pet about saved project progress, next steps, or a tough day.")
@@ -935,6 +942,8 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
             history = ws.chat_history(project_id) if project_id else []
             if not history and not start_pet_chat:
                 with st.chat_message("assistant", avatar=str(pet_avatar)):
+                    if pet:
+                        st.caption(pet["name"])
                     st.write(
                         f"Hi, I’m {pet['name']}! Tell me what’s on your mind—‘I’m stuck’, "
                         "‘I only have 20 minutes’, or ask about your project. English and 中文 are welcome."
@@ -955,6 +964,8 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                     message["role"],
                     avatar=str(pet_avatar) if message["role"] == "assistant" else None,
                 ):
+                    if message["role"] == "assistant" and pet:
+                        st.caption(pet["name"])
                     st.markdown(message["content"])
                     if message.get("activity"):
                         if isinstance(message["activity"], dict) and message["activity"].get(
@@ -965,6 +976,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                             )
         if start_pet_chat:
             with st.chat_message("assistant", avatar=str(pet_avatar)):
+                st.caption(pet["name"])
                 st.write(f"Hi, I’m {pet['name']}. What shall we work on together?")
         if read_only:
             st.caption("Archived project · saved conversation is read-only.")
@@ -988,15 +1000,24 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
             ):
                 if column.button(label, key=f"chat_{label}_{project_id}", width="stretch"):
                     prompt = question
-        typed = st.chat_input(
-            "Tell me what’s on your mind…",
-            key=f"chat_input_{project_id}",
-            disabled=project_id is None,
-            max_chars=2000,
-        )
-        prompt = typed or prompt
+        with st.form(f"pet_chat_form_{project_id}", clear_on_submit=True, border=False):
+            typed = st.text_input(
+                "Message your pet",
+                placeholder="Type below to chat with your pet…",
+                key=f"chat_input_{project_id}",
+                disabled=project_id is None,
+                max_chars=2000,
+                label_visibility="collapsed",
+            )
+            submitted = st.form_submit_button(
+                f"Send to {pet['name']}" if pet else "Send",
+                type="primary",
+                disabled=project_id is None,
+                width="stretch",
+            )
+        prompt = typed if submitted and typed.strip() else prompt
         st.caption(
-            "Understands everyday messages and reads your saved project. Use Manage project to edit dates or delete; chat suggestions do not change saved work."
+            "Your pet reads the saved project and replies here. Suggestions are read-only; use Project Settings to edit saved work."
         )
         last_error = st.session_state.get(f"chat_error_{project_id}")
         if last_error:
@@ -1030,6 +1051,8 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                         "assistant",
                         avatar=str(pet_avatar),
                     ):
+                        if pet:
+                            st.caption(pet["name"])
                         live_reply = st.empty()
                 reply_parts = []
                 last_render = [0.0]
@@ -1378,9 +1401,9 @@ def house_page(project_id, read_only=False):
                 st.rerun()
             if actions[1].button(
                 "Play together",
-                disabled=read_only or not reward["ball"],
+                disabled=read_only or upgrades.get("toy", 0) < 1,
                 key=f"play_pet_{project_id}",
-                help="Unlock the ball after two first-time task completions. Playing does not spend treats.",
+                help="Redeem the ball with treat points before playing. Playing does not spend treats.",
                 width="stretch",
             ):
                 st.session_state[f"pet_event_{project_id}"] = {
@@ -1432,14 +1455,21 @@ def house_page(project_id, read_only=False):
             progress_ball, progress_bed = st.columns(2, gap="large")
             with progress_ball:
                 st.markdown("**Play ball**")
+                ball_level = min(upgrades.get("toy", 0), PET_MAX_LEVELS["toy"])
                 st.caption(
-                    "Unlocked" if reward["ball"] else f"{earned_tasks}/2 task treats to unlock"
+                    f"Redeemed · level {ball_level}/3"
+                    if ball_level
+                    else "Unlocked · redeem for 2 treats"
+                    if reward["ball"]
+                    else f"{earned_tasks}/2 task completions to unlock"
                 )
                 st.progress(ball_progress)
             with progress_bed:
                 st.markdown("**Cozy bed**")
                 st.caption(
-                    "Unlocked"
+                    "Redeemed"
+                    if house_level > 0
+                    else "Unlocked · redeem for 3 treats"
                     if reward["bed"]
                     else f"{round(bed_progress * 100)}% of a milestone complete"
                 )
@@ -1453,7 +1483,7 @@ def house_page(project_id, read_only=False):
         descriptions = {
             "toy": "Level 1 adds a soft shadow; level 2 makes the ball larger; level 3 adds a warm glow.",
             "house": (
-                "Adds a tiny wall shelf with a plush toy."
+                "The first upgrade places the cozy bed and a little wall shelf."
                 if house_level == 0
                 else "Adds cheerful wall bunting."
                 if house_level == 1
@@ -1464,14 +1494,24 @@ def house_page(project_id, read_only=False):
             "decoration": "One purchase places a plush bone, catnip fish, and yarn ball in the room.",
         }
         images = {"toy": "item-ball.webp", "house": "item-bed.webp"}
-        labels = {"toy": "Playful ball", "house": "Cozy room", "decoration": "Toy collection"}
+        labels = {
+            "toy": "Playful ball",
+            "house": "Cozy bed & room",
+            "decoration": "Toy collection",
+        }
         cards = st.columns(3, gap="small")
         for card, item in zip(cards, PET_SHOP):
             level = min(upgrades.get(item, 0), PET_MAX_LEVELS[item])
             max_level = PET_MAX_LEVELS[item]
             next_cost = pet_upgrade_cost(item, level)
             owned = item == "decoration" and next_cost is None
-            unlocked = item != "toy" or reward["ball"]
+            unlocked = (
+                reward["ball"]
+                if item == "toy"
+                else reward["bed"] or level > 0
+                if item == "house"
+                else True
+            )
             with card:
                 with st.container(key=f"pet_upgrade_{project_id}_{item}"):
                     if item == "decoration":
@@ -1495,6 +1535,8 @@ def house_page(project_id, read_only=False):
                         st.caption(
                             f"Unlock the ball after {max(0, 2 - earned_tasks)} more first-time task completion(s)."
                         )
+                    elif item == "house" and not reward["bed"] and level == 0:
+                        st.caption("Complete a milestone to unlock the cozy bed for redemption.")
                     elif item == "decoration" and owned:
                         st.success("All three toys are decorating the room.")
                     elif next_cost is not None and reward["treats"] < next_cost:
@@ -1502,9 +1544,9 @@ def house_page(project_id, read_only=False):
 
                     if not owned and next_cost is not None:
                         action = (
-                            f"Upgrade ball · {next_cost}"
+                            f"{'Redeem ball' if level == 0 else 'Upgrade ball'} · {next_cost}"
                             if item == "toy"
-                            else f"Upgrade room · {next_cost}"
+                            else f"{'Redeem cozy bed' if level == 0 else 'Upgrade room'} · {next_cost}"
                             if item == "house"
                             else f"Add all 3 toys · {next_cost}"
                         )
@@ -1990,8 +2032,7 @@ def main():
                     house_page(selected, archived)
             with chat_col:
                 with st.container(key="persistent_chat"):
-                    with st.expander("Project assistant", expanded=True):
-                        chat_panel(selected, read_only=archived)
+                    chat_panel(selected, read_only=archived)
         else:
             home_page()
     except (ValueError, KeyError, sqlite3.Error, ZoneInfoNotFoundError, ModelError) as error:

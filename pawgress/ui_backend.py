@@ -809,6 +809,10 @@ class Workspace:
             key = f"project:{project_id}:upgrades"
             upgrades = self._get(db, key, {})
             current_level = upgrades.get(item, 0)
+            if item == "house" and current_level == 0 and not reward["bed"]:
+                raise ValueError("Complete a milestone to unlock the cozy bed before redeeming it.")
+            if item == "toy" and current_level == 0 and not reward["ball"]:
+                raise ValueError("Complete two tasks to unlock the ball before redeeming it.")
             if current_level >= PET_MAX_LEVELS[item]:
                 raise ValueError("This upgrade is already at its highest level.")
             cost = pet_upgrade_cost(item, current_level)

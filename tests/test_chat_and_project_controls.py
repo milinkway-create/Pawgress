@@ -11,7 +11,7 @@ from pawgress.agent import AgentError, ask_project_agent, check_schedule, fixtur
 from pawgress.db import PawgressDB
 from pawgress.model_client import OllamaClient
 from pawgress.ui_backend import Workspace
-from tests.helpers import button, navigate, run_app
+from tests.helpers import button, navigate, run_app, send_chat
 
 
 class StreamingClient:
@@ -332,7 +332,7 @@ def test_streamlit_natural_sentence_streams_and_saves_one_reply(saved_workspace,
     monkeypatch.setattr(OllamaClient, "chat", chat)
     before = ws.snapshot(pid)
     app = run_app()
-    app.chat_input[0].set_value("im tired today only got 20mins, what can i do?").run()
+    send_chat(app, "im tired today only got 20mins, what can i do?")
     assert not app.exception
     assert len(calls) == 1 and calls[0]["stream"] is True
     assert calls[0]["messages"][-1]["content"] == "im tired today only got 20mins, what can i do?"
@@ -731,7 +731,7 @@ def test_streamlit_limited_reply_is_visible_saved_and_can_be_continued(
     monkeypatch.setattr(OllamaClient, "chat", chat)
     before = ws.snapshot(pid)
     app = run_app()
-    app.chat_input[0].set_value("what is my next step").run()
+    send_chat(app, "what is my next step")
     assert not app.exception and not app.warning
     history = ws.chat_history(pid)
     assert history[-1]["content"] == "**Next step**\nStart the draft."
