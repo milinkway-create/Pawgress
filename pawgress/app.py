@@ -1990,7 +1990,19 @@ def main():
     st.session_state.setdefault("route", "home")
     try:
         ws = workspace()
-        selected = sidebar(ws.list_projects())
+        projects = ws.list_projects()
+        # The pet artwork opens chat through a top-level link. Restore the project
+        # selection and section from the URL so a fresh Streamlit session stays here.
+        pet_chat_project = st.query_params.get("pet_chat")
+        if pet_chat_project and str(pet_chat_project).isdigit():
+            pet_chat_id = int(pet_chat_project)
+            project = next((item for item in projects if item["id"] == pet_chat_id), None)
+            if project and not project.get("archived"):
+                pet_name = ws.snapshot(pet_chat_id)["pet"]["name"]
+                st.session_state.project_picker = pet_chat_id
+                st.session_state.navigation = f"{pet_name}'s House"
+                st.session_state.route = "project"
+        selected = sidebar(projects)
         route = st.session_state.route
         if message := st.session_state.pop("notice", None):
             st.success(message)

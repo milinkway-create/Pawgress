@@ -114,6 +114,22 @@ def test_clicking_pet_opens_a_personalized_chat_prompt(workspace):
     assert not app.exception
 
 
+
+def test_pet_chat_link_restores_house_in_a_fresh_app_session(workspace):
+    pid = create_project(workspace, "cat", "Olive")
+    app = run_app(open_saved=False)
+
+    # A click on the pet artwork opens a top-level URL. Restore this project
+    # instead of falling back to the welcome page in the new app session.
+    app.query_params["pet_chat"] = str(pid)
+    app.run()
+
+    assert app.radio(key="navigation").value == "Olive's House"
+    assert any(
+        "Hi, I’m Olive. What shall we work on together?" in item.value for item in app.markdown
+    )
+    assert not app.exception
+
 def test_pet_panel_shows_saved_growth_stage_and_live_task_progress(workspace):
     pid = create_project(workspace, "dog", "Mochi")
     task = workspace.snapshot(pid)["tasks"][0]
