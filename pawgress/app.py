@@ -5,13 +5,10 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from base64 import b64decode, b64encode
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from html import escape
 from pathlib import Path
-from tempfile import gettempdir
-from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import streamlit as st
@@ -94,14 +91,7 @@ def pet_growth_image(pet_type: str, growth_level: int = 0) -> Path:
     pet_type = pet_type if pet_type in {"cat", "dog"} else "dog"
     level = min(2, max(0, int(growth_level)))
     stage = PET_GROWTH_STAGES[level].lower()
-    source = ROOT / "assets" / f"pet_{pet_type}_{stage}.webp.b64"
-    normalized = Path(gettempdir()) / "pawgress-pet-art" / f"pet_{pet_type}_{stage}_art_v3.webp"
-    if not normalized.exists():
-        normalized.parent.mkdir(parents=True, exist_ok=True)
-        temporary = normalized.with_name(f"{uuid4().hex}.webp")
-        temporary.write_bytes(b64decode(source.read_text(encoding="ascii").strip()))
-        temporary.replace(normalized)
-    return normalized
+    return ROOT / "assets" / f"pet_{pet_type}_{stage}.webp"
 
 
 def eyebrow(text: str) -> None:
