@@ -93,6 +93,19 @@ def test_pet_events_and_unlock_progress_follow_saved_project_state(workspace):
     assert workspace.companion(pid)["treats"] == 1
 
 
+def test_clicking_pet_opens_a_personalized_chat_prompt(workspace):
+    pid = create_project(workspace, "cat", "Olive")
+    app = run_app()
+    app.query_params["pet_chat"] = str(pid)
+    app.run()
+
+    assert any(
+        "Hi, I’m Olive. What shall we work on together?" in item.value for item in app.markdown
+    )
+    assert app.chat_input
+    assert not app.exception
+
+
 def test_pet_panel_shows_saved_growth_stage_and_live_task_progress(workspace):
     pid = create_project(workspace, "dog", "Mochi")
     task = workspace.snapshot(pid)["tasks"][0]
@@ -473,7 +486,12 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     monkeypatch.setattr(
         app_module,
         "workspace",
-        lambda: SimpleNamespace(snapshot=lambda _: {"pet": {"type": "cat", "name": "Olive"}}),
+        lambda: SimpleNamespace(
+            snapshot=lambda _: {
+                "pet": {"type": "cat", "name": "Olive"},
+                "project": {"archived": False},
+            }
+        ),
     )
 
     app_module.draw_pet(
@@ -487,6 +505,8 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     assert 'class="pg-scene inside pg-pet-feeding"' in scene
     assert 'class="pg-companion pg-cat growth-baby "' in scene
     assert 'data-growth-stage="baby"' in scene
+    assert 'href="?pet_chat=17#pet-chat-17"' in scene
+    assert "pet_cat_baby.webp" not in scene
     assert "cat_companion.webp" not in scene
     assert "data:image/webp;base64," in scene
     assert 'class="pg-bed"' in scene
