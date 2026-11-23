@@ -114,7 +114,6 @@ def test_clicking_pet_opens_a_personalized_chat_prompt(workspace):
     assert not app.exception
 
 
-
 def test_pet_chat_link_restores_house_in_a_fresh_app_session(workspace):
     pid = create_project(workspace, "cat", "Olive")
     app = run_app(open_saved=False)
@@ -129,6 +128,7 @@ def test_pet_chat_link_restores_house_in_a_fresh_app_session(workspace):
         "Hi, I’m Olive. What shall we work on together?" in item.value for item in app.markdown
     )
     assert not app.exception
+
 
 def test_pet_panel_shows_saved_growth_stage_and_live_task_progress(workspace):
     pid = create_project(workspace, "dog", "Mochi")
