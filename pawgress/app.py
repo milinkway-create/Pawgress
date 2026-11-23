@@ -919,14 +919,9 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
     pet = ws.snapshot(project_id)["pet"] if project_id else None
     companion = ws.companion(project_id) if project_id else {}
     pet_avatar = (
-        pet_growth_image(pet["type"], companion.get("growth_stage", 0))
-        if pet
-        else LOGO_PATH
+        pet_growth_image(pet["type"], companion.get("growth_stage", 0)) if pet else LOGO_PATH
     )
-    start_pet_chat = (
-        project_id is not None
-        and st.query_params.get("pet_chat") == str(project_id)
-    )
+    start_pet_chat = project_id is not None and st.query_params.get("pet_chat") == str(project_id)
     if start_pet_chat:
         del st.query_params["pet_chat"]
     with st.container(key="chat_panel"):
