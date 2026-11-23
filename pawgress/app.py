@@ -1811,7 +1811,7 @@ def sidebar(projects):
     selected = st.session_state.project_picker
     with st.sidebar:
         st.html(
-            f'<div class="pg-brand"><img src="{asset("logo.png")}" alt="Pawgress logo"><span>pawgress</span></div>'
+            f'<div class="pg-brand"><img src="{asset("logo.png")}" alt="Pawgress logo"><span>Pawgress</span></div>'
         )
         if st.button("Welcome / Projects", width="stretch"):
             st.session_state.route = "home"
