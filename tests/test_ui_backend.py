@@ -136,6 +136,31 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "earn a treat"):
             self.workspace.feed_pet(self.project_id)
 
+    def test_pet_growth_tracks_task_progress_and_keeps_earned_stages(self):
+        first, second = [task["id"] for task in self.tasks]
+        self.assertEqual(self.workspace.companion(self.project_id)["growth_stage"], 0)
+
+        self.workspace.update_task(self.project_id, first, "done")
+        growth = self.workspace.companion(self.project_id)
+        self.assertEqual(growth["growth_stage"], 1)
+        self.assertEqual(growth["growth_percent"], 50)
+
+        self.workspace.update_task(self.project_id, first, "not_started")
+        growth = self.workspace.companion(self.project_id)
+        self.assertEqual(growth["growth_stage"], 1)
+        self.assertEqual(growth["growth_percent"], 0)
+
+        self.workspace.update_task(self.project_id, first, "done")
+        self.workspace.update_task(self.project_id, second, "done")
+        growth = Workspace(self.path).companion(self.project_id)
+        self.assertEqual(growth["growth_stage"], 2)
+        self.assertEqual(growth["growth_percent"], 100)
+
+        self.workspace.update_task(self.project_id, second, "not_started")
+        reopened = Workspace(self.path).companion(self.project_id)
+        self.assertEqual(reopened["growth_stage"], 2)
+        self.assertEqual(reopened["growth_percent"], 50)
+
     def test_completion_celebration_is_claimed_once_and_survives_restart(self):
         first, second = [task["id"] for task in self.tasks]
         self.assertFalse(self.workspace.claim_completion_celebration(self.project_id))
