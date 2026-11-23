@@ -68,7 +68,9 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
   background:radial-gradient(ellipse at 50% 72%,#e7f1fb 0,transparent 74%);
   border-radius:14px; padding:.35rem;
 }
-.st-key-welcome_panel [data-testid="stImage"] img {height:190px;object-fit:contain;}
+.st-key-welcome_panel [data-testid="stImage"] img {
+  width:auto!important; max-width:100%; height:190px; object-fit:contain;
+}
 .st-key-welcome_panel h3 {font-size:1.35rem!important; line-height:1.3;}
 .stApp [class*="st-key-project_card_"] {
   height:100%; background:#fff; border:1px solid #dce7f2; border-radius:14px;
@@ -93,7 +95,8 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 .st-key-focus_clock_panel {margin-top:.7rem; padding:1rem 1.2rem;}
 .st-key-focus_pet_panel {background:linear-gradient(150deg,#f7fbff 10%,#f6f9fc 58%,#fff7ed);}
 .st-key-focus_pet_panel .pg-scene {min-height:265px;height:290px;aspect-ratio:auto;}
-.st-key-chat_panel {position: sticky; top: 1rem; padding: 1.1rem;}
+.st-key-chat_panel {position: sticky; top: 1rem; padding: 0; background:transparent;
+  border:0; box-shadow:none;}
 .st-key-chat_history {border: 0!important;}
 .st-key-chat_panel [data-testid="stChatMessage"] {
   background: #f4f8fd; border-radius: 12px; padding: .85rem .9rem;
@@ -104,6 +107,21 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 }
 .st-key-chat_panel [data-testid="stChatInput"] textarea {font-size: .9rem;}
 .st-key-chat_panel [data-testid="stVerticalBlock"] {gap: .7rem;}
+.st-key-chat_pet_scene {text-align:center; margin:-.25rem auto .35rem; max-width:360px;}
+.st-key-chat_pet_scene .pg-scene {min-height:205px; height:220px; aspect-ratio:auto;}
+.st-key-chat_pet_scene .pg-scene .pg-companion {left:25%; width:auto; height:90%; max-width:50%; max-height:96%; bottom:0;}
+.st-key-chat_pet_scene .pg-scene.outside .pg-companion {left:25%; width:auto; height:90%; max-width:50%; max-height:96%; bottom:0;}
+.st-key-chat_pet_scene .pg-scene.inside .pg-companion {left:25%; width:auto; height:90%; max-width:50%; max-height:96%; bottom:0;}
+.st-key-chat_panel h3 {text-align:center; margin:.15rem 0;}
+.st-key-chat_panel [data-testid="stCaptionContainer"] {text-align:center;}
+.st-key-chat_panel [data-testid="stChatMessage"] {
+  background:linear-gradient(145deg,#f2f7fc,#fffaf2); border:1px solid #e8eef5;
+  border-radius:16px 16px 16px 5px; padding:.75rem .85rem;
+}
+.st-key-chat_panel [data-testid="stChatMessage"] p {font-size:.92rem; line-height:1.55;}
+.st-key-chat_panel [data-testid="stTextInput"] input {background:#fff; min-height:2.8rem;}
+.st-key-chat_panel [data-testid="stForm"] {border:0; padding:0;}
+.st-key-chat_panel [data-testid="stFormSubmitButton"] button {border-radius:999px;}
 .pg-brand {display:flex; align-items:center; gap:12px; margin:0 0 1.7rem;
   font-weight:760; letter-spacing:-.05em; font-size:1.65rem; color:#294561;}
 .pg-brand img {width:40px; height:40px; object-fit:contain;}
@@ -120,8 +138,10 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
   background:radial-gradient(ellipse at 55% 68%,#e8f1fa,transparent 72%);}
 .pg-scene img {position:absolute; object-fit:contain; pointer-events:none;}
 .pg-scene .pg-world {width:100%; height:100%; right:0; bottom:0;}
-.pg-scene .pg-companion {width:42%; height:76%; left:33%; bottom:-3%; z-index:2;}
-.pg-scene.outside .pg-companion {left:1%; width:39%; height:73%; bottom:-2%;}
+.pg-scene .pg-companion {width:auto; height:76%; max-width:42%; max-height:80%;
+  left:33%; bottom:-3%; z-index:2; object-fit:contain!important; object-position:center bottom;}
+.pg-scene.outside .pg-companion {left:1%; width:auto; height:73%; max-width:39%; max-height:76%;
+  bottom:-2%; object-fit:contain!important; object-position:center bottom;}
 .pg-scene.outside .pg-world {right:-12%; width:95%;}
 .pg-scene .pg-bed {width:31%; height:35%; left:2%; bottom:7%; z-index:1;}
 .pg-scene .pg-ball {width:16%; height:22%; left:23%; bottom:0; z-index:3;}
@@ -177,7 +197,7 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 /* Keep the companion secondary to the task workspace. */
 .st-key-project_summary .pg-scene{min-height:145px;height:175px;aspect-ratio:auto}
 .st-key-focus_panel .pg-scene{min-height:190px;height:230px;aspect-ratio:auto}
-.pg-scene.inside .pg-companion{left:43%;width:32%;height:72%;bottom:6%}
+.pg-scene.inside .pg-companion{left:43%;width:auto;height:72%;max-width:32%;max-height:76%;bottom:6%;object-fit:contain!important;object-position:center bottom}
 .pg-scene .pg-companion{transition:scale .45s ease}
 .pg-scene .pg-companion.growth-youth{scale:1.08}
 .pg-scene .pg-companion.growth-grown{scale:1.16}

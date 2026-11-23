@@ -7,7 +7,7 @@ import pytest
 from pawgress.agent import AgentError, ask_project_agent
 from pawgress.model_client import OllamaClient
 from pawgress.public_reply import decode_answer, public_text
-from tests.helpers import run_app
+from tests.helpers import run_app, send_chat
 from tests.test_chat_and_project_controls import saved_workspace as saved_workspace
 from tests.test_model_client import endpoint
 
@@ -170,7 +170,7 @@ def test_chat_ui_and_storage_only_receive_final_result(saved_workspace, monkeypa
 
     monkeypatch.setattr(OllamaClient, "chat", chat)
     app = run_app()
-    app.chat_input[0].set_value("what is my next step").run()
+    send_chat(app, "what is my next step")
     assert not app.exception
     assert len(calls) == 1
     reply = ws.chat_history(pid)[-1]["content"]
