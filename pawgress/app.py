@@ -933,7 +933,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
         conversation = st.container(height=380, border=False, key="chat_history", autoscroll=True)
         with conversation:
             history = ws.chat_history(project_id) if project_id else []
-            if not history:
+            if not history and not start_pet_chat:
                 with st.chat_message("assistant", avatar=str(pet_avatar)):
                     st.write(
                         f"Hi, I’m {pet['name']}! Tell me what’s on your mind—‘I’m stuck’, "
