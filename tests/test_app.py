@@ -5,6 +5,7 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from PIL import Image
 
 from pawgress import planner
 from pawgress.agent import ask_project_agent
@@ -122,6 +123,17 @@ def test_pet_panel_shows_saved_growth_stage_and_live_task_progress(workspace):
         "Current project completion: 1/2 required tasks" in item.value for item in app.caption
     )
     assert not app.exception
+
+
+def test_dog_and_cat_growth_art_share_the_same_square_canvas():
+    from pawgress.app import pet_growth_image
+
+    sizes = {
+        Image.open(pet_growth_image(pet_type, level)).size
+        for pet_type in ("dog", "cat")
+        for level in range(3)
+    }
+    assert sizes == {(640, 640)}
 
 
 def test_focus_save_triggers_project_pet_celebration(workspace):
@@ -514,6 +526,8 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     assert 'class="pg-bed"' not in rendered[-1]
     assert 'class="pg-ball' not in rendered[-1]
     assert 'class="pg-treat"' not in rendered[-1]
+    assert 'data-room-level="0"' in rendered[-1]
+    assert app_module.asset("room.webp") in rendered[-1]
 
     app_module.draw_pet(
         "feeding",
@@ -530,15 +544,17 @@ def test_cat_uses_shared_pet_reactions_and_shows_decorations_in_scene(monkeypatc
     assert "pet_cat_baby.webp" not in scene
     assert "cat_companion.webp" not in scene
     assert "data:image/webp;base64," in scene
-    assert 'class="pg-bed"' in scene
+    assert 'class="pg-bed"' not in scene
     assert 'class="pg-ball pg-toy-level-2"' in scene
+    assert 'data-room-level="3"' in scene
+    assert app_module.asset("room-level-3.webp") in scene
     assert app_module.asset("pet-ball-level-2.webp") in scene
     assert app_module.asset("pet-ball-level-1.webp") not in scene
     assert 'class="pg-treat"' in scene
     assert 'class="pg-room-feature pg-decor-toys"' in scene
-    assert 'class="pg-room-shelf"' in scene
-    assert 'class="pg-room-bunting"' in scene
-    assert 'class="pg-room-lamp"' in scene
+    assert 'class="pg-room-shelf"' not in scene
+    assert 'class="pg-room-bunting"' not in scene
+    assert 'class="pg-room-lamp"' not in scene
     assert "data:image/svg+xml;base64," in scene
     assert 'aria-label="Complete pet toy collection"' in scene
     assert 'class="pg-pet-toy pg-pet-toy-bone"' in scene

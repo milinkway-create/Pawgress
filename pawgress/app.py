@@ -130,12 +130,18 @@ def draw_pet(
     growth_level = min(2, max(0, int(companion.get("growth_stage", 0))))
     growth_label = PET_GROWTH_STAGES[growth_level]
     growth_class = f"growth-{growth_label.lower()}"
-    world = f"world-{stage}.png" if outside else "room.png"
+    house_level = min(3, max(0, int(upgrades.get("house", 0))))
+    world = (
+        f"world-{stage}.png"
+        if outside
+        else f"room-level-{house_level}.webp"
+        if house_level
+        else "room.webp"
+    )
     extra = ""
     toy_level = min(3, max(0, int(upgrades.get("toy", 0))))
     if not outside:
         for owned, file, css, alt in (
-            (upgrades.get("house", 0) > 0, "item-bed.png", "pg-bed", "Redeemed cozy bed"),
             (
                 toy_level > 0,
                 f"pet-ball-level-{toy_level}.webp",
@@ -186,25 +192,10 @@ def draw_pet(
         )
     if toy_level > 0:
         extra = extra.replace('class="pg-ball"', f'class="pg-ball pg-toy-level-{toy_level}"')
-    house_level = min(3, max(0, int(upgrades.get("house", 0))))
-    house_features = ""
-    if not outside and house_level:
-        shelf = '<span class="pg-room-shelf" role="img" aria-label="A little wall shelf with a toy"></span>'
-        bunting = (
-            '<span class="pg-room-bunting" role="img" aria-label="Colorful room bunting">'
-            "<i></i><i></i><i></i></span>"
-            if house_level >= 2
-            else ""
-        )
-        lamp = (
-            '<span class="pg-room-lamp" role="img" aria-label="A cozy wall lamp"></span>'
-            if house_level >= 3
-            else ""
-        )
-        house_features = f'<div class="pg-house-features">{shelf}{bunting}{lamp}</div>'
-    scene = f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" data-growth-stage="{growth_label.lower()}" aria-label="{name}, {growth_label} pet, {state_alt}">
+    room_label = "outdoor play area" if outside else f"room level {house_level}"
+    scene = f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" data-growth-stage="{growth_label.lower()}" data-room-level="{house_level}" aria-label="{name}, {growth_label} pet in the {room_label}, {state_alt}">
       <img class="pg-world" src="{asset(world)}" alt="{"Home construction stage " + str(stage) if outside else "Your companion’s sunlit room"}">
-      {extra}{room_features}{house_features}{pet_image}
+      {extra}{room_features}{pet_image}
     </div>'''
     if selected and not project_snapshot["project"].get("archived"):
         project_key = escape(str(selected), quote=True)
@@ -1010,6 +1001,9 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
             ):
                 if column.button(label, key=f"chat_{label}_{project_id}", width="stretch"):
                     prompt = question
+        st.caption(
+            "Your pet reads the saved project and replies here. Suggestions are read-only; use Project Settings to edit saved work."
+        )
         with st.form(f"pet_chat_form_{project_id}", clear_on_submit=True, border=False):
             typed = st.text_input(
                 "Message your pet",
@@ -1026,9 +1020,6 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 width="stretch",
             )
         prompt = typed if submitted and typed.strip() else prompt
-        st.caption(
-            "Your pet reads the saved project and replies here. Suggestions are read-only; use Project Settings to edit saved work."
-        )
         last_error = st.session_state.get(f"chat_error_{project_id}")
         if last_error:
             st.warning(last_error["message"])
@@ -1190,19 +1181,12 @@ def overview_page(snapshot, assessment):
     pet = snapshot["pet"]
     reward = workspace().companion(project["id"])
     growth_level = min(2, max(0, int(reward.get("growth_stage", 0))))
-    heading, companion = st.columns([5, 1], vertical_alignment="center")
-    with heading:
-        st.title(project["display_name"])
-        st.caption(
-            f"Today: {local_today().isoformat()} · Deadline: {project['deadline']} · {pet['name']} the {pet['type']}"
-        )
-        st.write(project["goal"])
-    with companion:
-        st.image(
-            str(pet_growth_image(pet["type"], growth_level)),
-            caption=f"{pet['name']} · {PET_GROWTH_STAGES[growth_level]}",
-            width=120,
-        )
+    st.title(project["display_name"])
+    st.caption(
+        f"Today: {local_today().isoformat()} · Deadline: {project['deadline']} · "
+        f"{pet['name']} the {pet['type']} · {PET_GROWTH_STAGES[growth_level]}"
+    )
+    st.write(project["goal"])
     a, b, c = st.columns(3)
     a.metric("Project completion", f"{assessment['percent_complete']}%")
     b.metric(
