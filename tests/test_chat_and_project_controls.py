@@ -90,6 +90,14 @@ def test_chat_completion_intent_requires_an_exact_saved_task(message):
 def test_chat_completion_intent_does_not_act_on_questions_or_ambiguous_titles():
     tasks = [{"id": 1, "title": "Draft"}, {"id": 2, "title": "Draft"}]
     assert _reported_completion("Is Draft complete?", tasks) is None
+    for question in (
+        "what i have done so far",
+        "what have I done so far",
+        "what have I finished",
+        "tell me what I have completed",
+        "what should I work on next",
+    ):
+        assert _reported_completion(question, tasks) is None
     candidate, matches = _reported_completion("Draft is finished", tasks)
     assert candidate == "Draft"
     assert [task["id"] for task in matches] == [1, 2]
@@ -521,6 +529,30 @@ def test_repeated_quick_action_retries_without_duplicate_user_message(saved_work
     assert not app.exception
     assert [m["role"] for m in ws.chat_history(pid)] == ["user", "assistant"]
     assert len(calls) == 3
+
+
+def test_natural_progress_question_is_answered_by_agent_not_task_command(
+    saved_workspace, monkeypatch
+):
+    ws, pid = saved_workspace
+    before = [(task["id"], task["status"]) for task in ws.snapshot(pid)["tasks"]]
+    calls = []
+
+    def chat(self, **kwargs):
+        calls.append(kwargs)
+        return {"content": json.dumps({"answer": "Here are your completed tasks so far."})}
+
+    monkeypatch.setattr(OllamaClient, "chat", chat)
+    app = run_app()
+    send_chat(app, "what i have done so far")
+
+    assert not app.exception
+    assert calls
+    assert calls[0]["messages"][-1]["content"] == "what i have done so far"
+    assert "natural phrasings" in calls[0]["messages"][0]["content"]
+    assert "done so far" in calls[0]["messages"][0]["content"]
+    assert [(task["id"], task["status"]) for task in ws.snapshot(pid)["tasks"]] == before
+    assert ws.chat_history(pid)[-1]["content"] == "Here are your completed tasks so far."
 
 
 def test_pet_chat_marks_the_exact_selected_project_task_complete(saved_workspace, monkeypatch):
