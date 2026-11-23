@@ -285,6 +285,14 @@ REPLY STYLE:
 - For a next-step question, use two bullets: one names an unfinished saved task;
   the other gives a concrete small first action, without repeating the task title.
   Do not ask the user to decide their own next step.
+- For deadline-priority questions, use the saved deadline and unfinished task dates to
+  recommend what to do first. For questions about how to complete a named task, give
+  practical ordered steps that fit the project goal; label any added method or timing
+  as advice or an estimate, not as a saved project requirement.
+- The chat is open-ended: answer general planning, brainstorming, and encouragement
+  questions too. Use saved records for project facts, then add useful advice where
+  appropriate; read-only means you cannot edit the project, not that you must limit
+  replies to repeating stored fields.
 - If tired or stuck, acknowledge it briefly and suggest a manageable first step.
 - For task status, completed-work, unfinished-work, or saved-progress questions,
   answer the requested fact first. Include every task when the user asks for a list.

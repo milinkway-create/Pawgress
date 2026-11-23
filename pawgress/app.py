@@ -954,10 +954,35 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 )
         eyebrow("YOUR PET COMPANION" if pet else "YOUR PROJECT AGENT")
         st.subheader(f"Chat with {pet['name']}" if pet else "Plan with Pawgress")
-        st.caption("Ask your pet about saved project progress, next steps, or a tough day.")
-        conversation = st.container(height=380, border=False, key="chat_history", autoscroll=True)
+        st.caption(
+            "Ask about priorities near your deadline, steps for a task, or anything else. "
+            "I use this project's latest saved details and can offer advice; I won't change them."
+        )
+        history = ws.chat_history(project_id) if project_id else []
+        last_reply = history[-1] if history else {}
+        if project_id:
+            if (
+                last_reply.get("role") == "assistant"
+                and isinstance(last_reply.get("activity"), dict)
+                and last_reply["activity"].get("truncated")
+            ):
+                if st.button("Continue reply", key=f"continue_reply_{project_id}"):
+                    prompt = "Please continue your previous answer briefly, without repeating what you already said."
+                    st.session_state[f"pending_chat_prompt_{project_id}"] = prompt
+            a, b, c = st.columns(3, gap="small")
+            for column, label, question in (
+                (a, "Progress", "Am I on track?"),
+                (
+                    b,
+                    "Deadline soon",
+                    "My deadline is getting close. What should I focus on first?",
+                ),
+                (c, "Task steps", "How should I work through my next unfinished task?"),
+            ):
+                if column.button(label, key=f"chat_{label}_{project_id}", width="stretch"):
+                    st.session_state[f"pending_chat_prompt_{project_id}"] = question
+        conversation = st.container(height=260, border=False, key="chat_history", autoscroll=True)
         with conversation:
-            history = ws.chat_history(project_id) if project_id else []
             if not history and not start_pet_chat:
                 with st.chat_message("assistant"):
                     if pet:
@@ -996,32 +1021,12 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
         if read_only:
             st.caption("Archived project · saved conversation is read-only.")
             return
-        prompt = None
+        prompt = st.session_state.pop(f"pending_chat_prompt_{project_id}", None)
         retry = False
-        if project_id:
-            last_reply = history[-1] if history else {}
-            if (
-                last_reply.get("role") == "assistant"
-                and isinstance(last_reply.get("activity"), dict)
-                and last_reply["activity"].get("truncated")
-            ):
-                if st.button("Continue reply", key=f"continue_reply_{project_id}"):
-                    prompt = "Please continue your previous answer briefly, without repeating what you already said."
-            a, b, c = st.columns(3, gap="small")
-            for column, label, question in (
-                (a, "Progress", "Am I on track?"),
-                (b, "Next step", "What should I focus on next?"),
-                (c, "Risks", "Which unfinished tasks need attention and why?"),
-            ):
-                if column.button(label, key=f"chat_{label}_{project_id}", width="stretch"):
-                    prompt = question
-        st.caption(
-            "Your pet reads the saved project and replies here. Suggestions are read-only; use Project Settings to edit saved work."
-        )
         with st.form(f"pet_chat_form_{project_id}", clear_on_submit=True, border=False):
             typed = st.text_input(
                 "Message your pet",
-                placeholder="Type below to chat with your pet…",
+                placeholder="Ask anything about your project or a task…",
                 key=f"chat_input_{project_id}",
                 disabled=project_id is None,
                 max_chars=2000,

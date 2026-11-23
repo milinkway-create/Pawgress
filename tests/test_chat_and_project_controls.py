@@ -60,6 +60,8 @@ def test_free_form_chat_is_one_streamed_request_with_fresh_facts(message):
     assert '"status":"at_risk"' in system
     assert '"prior_user_messages":["The design task"]' in system
     assert "Never claim changes" in request["messages"][0]["content"]
+    assert "practical ordered steps" in system
+    assert "The chat is open-ended" in system
     assert "**Next step**" in "".join(tokens)
     assert result["first_token_seconds"] is not None
     assert result["answer"].startswith("Demo snapshot")
@@ -466,8 +468,8 @@ def test_repeated_quick_action_retries_without_duplicate_user_message(saved_work
 
     monkeypatch.setattr(OllamaClient, "chat", chat)
     app = run_app()
-    button(app, "Next step").click().run()
-    button(app, "Next step").click().run()
+    button(app, "Deadline soon").click().run()
+    button(app, "Deadline soon").click().run()
     assert not app.exception
     assert len(ws.chat_history(pid)) == 1
     button(app, "Retry last message").click().run()

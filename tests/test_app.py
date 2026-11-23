@@ -105,7 +105,11 @@ def test_clicking_pet_opens_a_personalized_chat_prompt(workspace):
         "Hi, I’m Olive. What shall we work on together?" in item.value for item in app.markdown
     )
     assert not app.chat_input
-    assert any(item.label == "Message your pet" for item in app.text_input)
+    message_field = next(item for item in app.text_input if item.label == "Message your pet")
+    assert not message_field.disabled
+    assert any(item.label == "Deadline soon" for item in app.button)
+    assert any(item.label == "Task steps" for item in app.button)
+    assert any("I won't change them" in item.value for item in app.caption)
     assert any(item.value == "Olive" for item in app.caption)
     assert not app.exception
 
