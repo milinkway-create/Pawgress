@@ -109,7 +109,7 @@ def test_clicking_pet_opens_a_personalized_chat_prompt(workspace):
     assert not message_field.disabled
     assert any(item.label == "Deadline soon" for item in app.button)
     assert any(item.label == "Task steps" for item in app.button)
-    assert any("I’ll only save an exact match" in item.value for item in app.caption)
+    assert any("name one of its four statuses" in item.value for item in app.caption)
     assert any(item.value == "Olive" for item in app.caption)
     assert not app.exception
 
