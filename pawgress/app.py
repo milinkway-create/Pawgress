@@ -1111,9 +1111,7 @@ def home_page():
             )
         with companions:
             dog, cat = st.columns(2, gap="small")
-            dog.image(
-                str(pet_growth_image("dog", 2)), caption="Grown dog buddy", width="stretch"
-            )
+            dog.image(str(pet_growth_image("dog", 2)), caption="Grown dog buddy", width="stretch")
             cat.image(
                 str(pet_growth_image("cat", 2)),
                 caption="Grown cat buddy",
