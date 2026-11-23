@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import time
 from base64 import b64encode
@@ -108,6 +109,162 @@ def asset(name: str | Path) -> str:
         path = optimized if optimized.exists() else path
     mime = {".webp": "image/webp", ".svg": "image/svg+xml"}.get(path.suffix, "image/png")
     return f"data:{mime};base64," + b64encode(path.read_bytes()).decode("ascii")
+
+
+def _reported_completion(message: str, tasks: list[dict]) -> tuple[str, list[dict]] | None:
+    """Match an explicit completion statement to exact task titles in this project."""
+    if not isinstance(message, str) or "?" in message or "？" in message:
+        return None
+    text = re.sub(r"\s+", " ", message.strip().rstrip(".!。！"))
+    folded = text.casefold()
+    prefixes = (
+        "i have finished the task ",
+        "i've finished the task ",
+        "i finished the task ",
+        "i have completed the task ",
+        "i've completed the task ",
+        "i completed the task ",
+        "i have finished ",
+        "i've finished ",
+        "i finished ",
+        "i have completed ",
+        "i've completed ",
+        "i completed ",
+        "finished the task ",
+        "completed the task ",
+        "finished task ",
+        "completed task ",
+        "mark the task ",
+        "mark task ",
+        "the task ",
+        "task ",
+        "mark ",
+        "我已经完成了任务",
+        "我完成了任务",
+        "我刚完成了任务",
+        "我做完了任务",
+    )
+    suffixes = (
+        " has been completed",
+        " is now complete",
+        " is now completed",
+        " is completed",
+        " is complete",
+        " is finished",
+        " is done",
+        " was completed",
+        " was complete",
+        " was finished",
+        " was done",
+        " as completed",
+        " as complete",
+        " as finished",
+        " as done",
+        " completed",
+        " finished",
+        " complete",
+        " done",
+        "已完成",
+        "完成了",
+        "做完了",
+    )
+    candidate = None
+    for prefix in prefixes:
+        if folded.startswith(prefix):
+            candidate = text[len(prefix) :].strip()
+            break
+
+    def normalize(value: str) -> str:
+        return " ".join(re.sub(r"[^\w]+", " ", value.casefold()).split())
+
+    def clean(value: str) -> str:
+        value = re.sub(r"^(?:the\s+)?task\s+", "", value, flags=re.IGNORECASE)
+        value = re.sub(r"\s+task$", "", value, flags=re.IGNORECASE)
+        return value.strip(" \t\n\"'`“”‘’:,-")
+
+    if candidate is None:
+        for suffix in suffixes:
+            if folded.endswith(suffix):
+                candidate = text[: -len(suffix)].strip()
+                break
+    if candidate is None:
+        return None
+
+    candidate = clean(candidate)
+
+    def exact_matches(value: str) -> list[dict]:
+        key = normalize(value)
+        return [task for task in tasks if key and normalize(task.get("title", "")) == key]
+
+    matches = exact_matches(candidate)
+    if matches:
+        return candidate, matches
+    for suffix in suffixes:
+        if candidate.casefold().endswith(suffix):
+            shorter = clean(candidate[: -len(suffix)])
+            matches = exact_matches(shorter)
+            if matches:
+                return shorter, matches
+    return candidate, []
+
+
+def _completion_chat_reply(project_id: int, task_id: int, earned_before: set[int]) -> str:
+    """Confirm a successfully saved task update using current project records."""
+    ws = workspace()
+    snapshot = ws.snapshot(project_id)
+    summary = ws.completion_summary(project_id)
+    companion = ws.companion(project_id)
+    task_by_id = {task["id"]: task for task in snapshot["tasks"]}
+    completed_task = task_by_id[task_id]
+    required = summary["required_tasks"]
+    percent = round(summary["completed_tasks"] / required * 100) if required else 0
+    parts = [
+        f"Nice work! I marked **{completed_task['title']}** complete.",
+        f"Your project is now at **{summary['completed_tasks']}/{required} required tasks** ({percent}%).",
+    ]
+    if task_id in companion.get("earned_tasks", []) and task_id not in earned_before:
+        parts.append(f"{snapshot['pet']['name']} earned 1 treat for this task.")
+    if summary["complete"]:
+        parts.append("All required tasks are complete—your project celebration is ready.")
+        return " ".join(parts)
+
+    pending = [
+        task for task in snapshot["tasks"] if task["status"] != "done" and not task.get("skipped")
+    ]
+    ready = [
+        task
+        for task in pending
+        if task["status"] != "blocked"
+        and all(
+            task_by_id.get(dependency, {}).get("status") == "done"
+            or task_by_id.get(dependency, {}).get("skipped", False)
+            for dependency in task.get("depends_on", [])
+        )
+    ]
+    if ready:
+        next_task = min(ready, key=lambda item: (item["due_date"], item["id"]))
+        milestone = next(
+            (item for item in snapshot["milestones"] if item["id"] == next_task["milestone_id"]),
+            None,
+        )
+        location = f" in **{milestone['title']}**" if milestone else ""
+        parts.append(
+            f"Next ready task: **{next_task['title']}**{location}, due {pretty_day(next_task['due_date'])}."
+        )
+    elif pending:
+        blocked = min(pending, key=lambda item: (item["due_date"], item["id"]))
+        unmet = [
+            task_by_id[dependency]["title"]
+            for dependency in blocked.get("depends_on", [])
+            if dependency in task_by_id
+            and task_by_id[dependency]["status"] != "done"
+            and not task_by_id[dependency].get("skipped")
+        ]
+        if unmet:
+            parts.append(f"Before **{blocked['title']}**, finish **{unmet[0]}**.")
+        else:
+            parts.append(f"**{blocked['title']}** is currently blocked; review its task details.")
+    return " ".join(parts)
 
 
 def draw_pet(
@@ -938,7 +1095,8 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
         st.subheader(f"Chat with {pet['name']}" if pet else "Plan with Pawgress")
         st.caption(
             "Ask about priorities near your deadline, steps for a task, or anything else. "
-            "I use this project's latest saved details and can offer advice; I won't change them."
+            "I use this project's latest saved details and can offer advice. To update a task, "
+            "say “I finished [exact task name]”; I’ll only save an exact match."
         )
         history = ws.chat_history(project_id) if project_id else []
         last_reply = history[-1] if history else {}
@@ -1031,6 +1189,58 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 retry = True
             if not retry:
                 ws.append_chat(project_id, "user", prompt)
+                claim = _reported_completion(prompt, ws.snapshot(project_id)["tasks"])
+                if claim:
+                    claimed_title, matches = claim
+                    if len(matches) != 1:
+                        snapshot = ws.snapshot(project_id)
+                        if not matches:
+                            answer = (
+                                f'I couldn\'t find an exact task named "{claimed_title}" in '
+                                f"this project. No task was changed. Please use the task name "
+                                "shown in Timeline & Focus."
+                            )
+                        else:
+                            milestone_titles = {
+                                str(milestone["id"]): milestone["title"]
+                                for milestone in snapshot["milestones"]
+                            }
+                            locations = ", ".join(
+                                milestone_titles.get(str(task["milestone_id"]), "a milestone")
+                                for task in matches
+                            )
+                            answer = (
+                                f'I found more than one task named "{claimed_title}" '
+                                f"({locations}). Which one did you finish? No task was changed."
+                            )
+                        ws.append_chat(project_id, "assistant", answer)
+                        st.rerun()
+                    task = matches[0]
+                    if task["status"] == "done":
+                        ws.append_chat(
+                            project_id,
+                            "assistant",
+                            f'"{task["title"]}" is already marked complete. No duplicate reward was earned.',
+                        )
+                        st.rerun()
+                    earned_before = set(ws.companion(project_id).get("earned_tasks", []))
+                    if not apply_task_status(project_id, task["id"], "done"):
+                        error = st.session_state.pop(
+                            "task_update_error", "The task could not be updated."
+                        )
+                        ws.append_chat(
+                            project_id,
+                            "assistant",
+                            f'I couldn\'t mark "{task["title"]}" complete: {error} No change was saved.',
+                        )
+                        st.rerun()
+                    ws.append_chat(
+                        project_id,
+                        "assistant",
+                        _completion_chat_reply(project_id, task["id"], earned_before),
+                    )
+                    st.session_state.pop(f"chat_error_{project_id}", None)
+                    st.rerun()
             try:
                 prefs = preferences()
                 style = (
@@ -1991,8 +2201,9 @@ def main():
     try:
         ws = workspace()
         projects = ws.list_projects()
-        # The pet artwork opens chat through a top-level link. Restore the project
-        # selection and section from the URL so a fresh Streamlit session stays here.
+        # The pet artwork opens chat through a top-level link. Restore the selected
+        # project and its section from that link so a fresh Streamlit session does
+        # not fall back to the welcome page.
         pet_chat_project = st.query_params.get("pet_chat")
         if pet_chat_project and str(pet_chat_project).isdigit():
             pet_chat_id = int(pet_chat_project)
