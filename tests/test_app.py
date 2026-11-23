@@ -128,12 +128,19 @@ def test_pet_panel_shows_saved_growth_stage_and_live_task_progress(workspace):
 def test_dog_and_cat_growth_art_share_the_same_square_canvas():
     from pawgress.app import pet_growth_image
 
-    sizes = {
-        Image.open(pet_growth_image(pet_type, level)).size
+    images = [
+        Image.open(pet_growth_image(pet_type, level)).convert("RGBA")
         for pet_type in ("dog", "cat")
         for level in range(3)
-    }
-    assert sizes == {(640, 640)}
+    ]
+    assert {image.size for image in images} == {(640, 640)}
+
+    visible_bounds = [
+        image.getchannel("A").point(lambda alpha: 255 if alpha > 32 else 0).getbbox()
+        for image in images
+    ]
+    assert {bounds[3] - bounds[1] for bounds in visible_bounds} == {565}
+    assert {bounds[3] for bounds in visible_bounds} == {615}
 
 
 def test_focus_save_triggers_project_pet_celebration(workspace):

@@ -10,10 +10,12 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 from html import escape
 from pathlib import Path
+from tempfile import gettempdir
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import streamlit as st
+from PIL import Image
 
 from .agent import AgentError, ask_project_agent
 from .agent import OllamaClient as AgentClient
@@ -88,11 +90,28 @@ def duration(seconds: int | float) -> str:
     return f"{minutes:02d}:{seconds:02d}"
 
 
+@lru_cache(maxsize=6)
 def pet_growth_image(pet_type: str, growth_level: int = 0) -> Path:
     pet_type = pet_type if pet_type in {"cat", "dog"} else "dog"
     level = min(2, max(0, int(growth_level)))
     stage = PET_GROWTH_STAGES[level].lower()
-    return ROOT / "assets" / f"pet_{pet_type}_{stage}.webp"
+    source = ROOT / "assets" / f"pet_{pet_type}_{stage}.webp"
+    normalized = Path(gettempdir()) / "pawgress-pet-art" / f"pet_{pet_type}_{stage}_scaled_v2.webp"
+    if not normalized.exists():
+        image = Image.open(source).convert("RGBA")
+        visible = image.getchannel("A").point(lambda alpha: 255 if alpha > 32 else 0).getbbox()
+        if visible:
+            image = image.crop(visible)
+        target_height = 565
+        target_width = round(image.width * target_height / image.height)
+        image = image.resize((target_width, target_height), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA", (640, 640), (0, 0, 0, 0))
+        canvas.alpha_composite(image, ((640 - target_width) // 2, 50))
+        normalized.parent.mkdir(parents=True, exist_ok=True)
+        temporary = normalized.with_name(f"{uuid4().hex}.webp")
+        canvas.save(temporary, "WEBP", quality=92, method=4)
+        temporary.replace(normalized)
+    return normalized
 
 
 def eyebrow(text: str) -> None:
@@ -100,10 +119,11 @@ def eyebrow(text: str) -> None:
 
 
 @lru_cache(maxsize=32)
-def asset(name: str) -> str:
-    path = ROOT / "assets" / name
-    optimized = path.with_suffix(".webp")
-    path = optimized if optimized.exists() else path
+def asset(name: str | Path) -> str:
+    path = name if isinstance(name, Path) else ROOT / "assets" / name
+    if not isinstance(name, Path):
+        optimized = path.with_suffix(".webp")
+        path = optimized if optimized.exists() else path
     mime = {".webp": "image/webp", ".svg": "image/svg+xml"}.get(path.suffix, "image/png")
     return f"data:{mime};base64," + b64encode(path.read_bytes()).decode("ascii")
 
@@ -173,7 +193,7 @@ def draw_pet(
     pet_image = (
         f'<img class="pg-companion pg-{pet["type"]} {growth_class} '
         f'{"building" if state == "focusing" and moving else ""}" '
-        f'src="{asset(pet_growth_image(pet["type"], growth_level).name)}" '
+        f'src="{asset(pet_growth_image(pet["type"], growth_level))}" '
         f'alt="{name}, {growth_label} {pet["type"]}, {state_alt}">'
     )
     decoration_level = min(3, max(0, int(upgrades.get("decoration", 0))))
@@ -914,9 +934,6 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
     ws = workspace()
     pet = ws.snapshot(project_id)["pet"] if project_id else None
     companion = ws.companion(project_id) if project_id else {}
-    pet_avatar = (
-        pet_growth_image(pet["type"], companion.get("growth_stage", 0)) if pet else LOGO_PATH
-    )
     start_pet_chat = project_id is not None and st.query_params.get("pet_chat") == str(project_id)
     if start_pet_chat:
         del st.query_params["pet_chat"]
@@ -929,7 +946,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 st.html(
                     f'<div class="pg-chat-pet-card" data-growth-stage="{growth_label.lower()}" '
                     f'aria-label="{escape(pet["name"])} at the {growth_label} growth stage">'
-                    f'<img src="{asset(pet_growth_image(pet["type"], growth_level).name)}" '
+                    f'<img src="{asset(pet_growth_image(pet["type"], growth_level))}" '
                     f'alt="{escape(pet["name"])}, {growth_label} companion">'
                     f'<div class="pg-chat-pet-name">{escape(pet["name"])} '
                     f"<span>· {growth_label}</span></div>"
@@ -942,7 +959,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
         with conversation:
             history = ws.chat_history(project_id) if project_id else []
             if not history and not start_pet_chat:
-                with st.chat_message("assistant", avatar=str(pet_avatar)):
+                with st.chat_message("assistant"):
                     if pet:
                         st.caption(pet["name"])
                     st.write(
@@ -961,10 +978,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 ):
                     continue
                 previous = message
-                with st.chat_message(
-                    message["role"],
-                    avatar=str(pet_avatar) if message["role"] == "assistant" else None,
-                ):
+                with st.chat_message(message["role"]):
                     if message["role"] == "assistant" and pet:
                         st.caption(pet["name"])
                     st.markdown(message["content"])
@@ -976,7 +990,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                                 "Partial answer · the model reached its output limit. Continue below if you need the rest."
                             )
         if start_pet_chat:
-            with st.chat_message("assistant", avatar=str(pet_avatar)):
+            with st.chat_message("assistant"):
                 st.caption(pet["name"])
                 st.write(f"Hi, I’m {pet['name']}. What shall we work on together?")
         if read_only:
@@ -1048,10 +1062,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                     if not retry:
                         with st.chat_message("user"):
                             st.markdown(prompt)
-                    with st.chat_message(
-                        "assistant",
-                        avatar=str(pet_avatar),
-                    ):
+                    with st.chat_message("assistant"):
                         if pet:
                             st.caption(pet["name"])
                         live_reply = st.empty()
@@ -1375,7 +1386,7 @@ def house_page(project_id, read_only=False):
             growth_steps.append(
                 f'<div class="pg-growth-step {"earned" if earned else "locked"} '
                 f'{"current" if current else ""}">'
-                f'<img src="{asset(pet_growth_image(pet["type"], level).name)}" '
+                f'<img src="{asset(pet_growth_image(pet["type"], level))}" '
                 f'alt="{stage_name} pet stage"><span>{stage_name}</span></div>'
             )
         st.html(
