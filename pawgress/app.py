@@ -29,7 +29,14 @@ from .planner import (
     validate_plan,
 )
 from .task_ui import TaskUIHooks, render_execution_tasks
-from .ui_backend import PET_MAX_LEVELS, PET_SHOP, Workspace, pet_upgrade_cost, random_pet_name
+from .ui_backend import (
+    PET_GROWTH_STAGES,
+    PET_MAX_LEVELS,
+    PET_SHOP,
+    Workspace,
+    pet_upgrade_cost,
+    random_pet_name,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGO_PATH = ROOT / "assets" / "logo.png"
@@ -112,6 +119,9 @@ def draw_pet(
     name = escape(pet["name"], quote=True)
     outside = room == "Outside"
     stage = min(3, companion["stage"])
+    growth_level = min(2, max(0, int(companion.get("growth_stage", 0))))
+    growth_label = PET_GROWTH_STAGES[growth_level]
+    growth_class = f"growth-{growth_label.lower()}"
     world = f"world-{stage}.png" if outside else "room.png"
     extra = ""
     if not outside:
@@ -147,9 +157,9 @@ def draw_pet(
         "milestone_complete": "session_finished",
     }.get(state, state)
     if pet["type"] == "cat":
-        pet_image = f'<img class="pg-companion pg-cat {"building" if state == "focusing" and moving else ""}" src="{asset("cat_companion.png")}" alt="{name}, {state_alt}">'
+        pet_image = f'<img class="pg-companion pg-cat {growth_class} {"building" if state == "focusing" and moving else ""}" src="{asset("cat_companion.png")}" alt="{name}, {growth_label} pet, {state_alt}">'
     else:
-        pet_image = f'<img class="pg-companion pg-dog {"building" if state == "focusing" and moving else ""}" src="{asset(dog_pose + ".png")}" alt="{name}, {state_alt}">'
+        pet_image = f'<img class="pg-companion pg-dog {growth_class} {"building" if state == "focusing" and moving else ""}" src="{asset(dog_pose + ".png")}" alt="{name}, {growth_label} pet, {state_alt}">'
     toy_level = min(3, max(0, int(upgrades.get("toy", 0))))
     decoration_level = min(3, max(0, int(upgrades.get("decoration", 0))))
     room_features = ""
@@ -183,7 +193,7 @@ def draw_pet(
             else ""
         )
         house_features = f'<div class="pg-house-features">{shelf}{bunting}{lamp}</div>'
-    st.html(f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" aria-label="{name}, {state_alt}">
+    st.html(f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" data-growth-stage="{growth_label.lower()}" aria-label="{name}, {growth_label} pet, {state_alt}">
       <img class="pg-world" src="{asset(world)}" alt="{"Home construction stage " + str(stage) if outside else "Your companion’s sunlit room"}">
       {extra}{room_features}{house_features}{pet_image}
     </div>''')
@@ -1285,6 +1295,28 @@ def house_page(project_id, read_only=False):
         if room != pet["room"] and not read_only:
             ws.set_pet(project_id, room=room)
         draw_pet(state, reward, room, upgrades)
+        required_tasks = [
+            task
+            for task in snapshot["tasks"]
+            if not task.get("skipped") and not task.get("deleted")
+        ]
+        completed_tasks = sum(task["status"] == "done" for task in required_tasks)
+        total_tasks = len(required_tasks)
+        growth_level = min(2, max(0, int(reward.get("growth_stage", 0))))
+        growth_label = PET_GROWTH_STAGES[growth_level]
+        st.markdown(f"**{pet['name']} is growing · {growth_label}**")
+        st.caption(
+            f"Current project completion: {completed_tasks}/{total_tasks} required tasks. "
+            "Growth is saved as your pet’s highest level; reopening a task won’t take it away."
+            if total_tasks
+            else "Add required tasks to start your pet’s growth journey."
+        )
+        st.progress(completed_tasks / total_tasks if total_tasks else 0.0)
+        st.caption(
+            "Your pet grows to Youth after one-third of required tasks are completed, "
+            "and to Grown when all required tasks are complete. Focus sessions celebrate effort "
+            "but do not complete tasks."
+        )
         if event.get("until", 0) > time.time():
             st.success(event["message"])
 
