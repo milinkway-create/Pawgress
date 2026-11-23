@@ -518,8 +518,10 @@ class Workspace:
         completed_tasks = sum(task["status"] == "done" for task in required_tasks)
         total_tasks = len(required_tasks)
         current_level = (
-            2 if total_tasks and completed_tasks == total_tasks
-            else 1 if total_tasks and completed_tasks * 3 >= total_tasks
+            2
+            if total_tasks and completed_tasks == total_tasks
+            else 1
+            if total_tasks and completed_tasks * 3 >= total_tasks
             else 0
         )
         reward.update(
