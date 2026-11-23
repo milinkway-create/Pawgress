@@ -215,11 +215,19 @@ class ConversationTests(unittest.TestCase):
 
 
 class NextTaskTests(unittest.TestCase):
-    def test_next_task_excludes_completed_and_prefers_blocked(self):
+    def test_next_task_excludes_completed_and_prefers_startable_work(self):
         snapshot = fixture_schedule_reader("at-risk")
         snapshot["tasks"][2]["status"] = "blocked"
         result = check_schedule("at-risk", lambda _: snapshot)
-        self.assertEqual(result["schedule"]["next_task"]["task_id"], "t3")
+        self.assertEqual(result["schedule"]["next_task"]["task_id"], "t2")
+
+    def test_next_task_falls_back_to_blocked_work_when_nothing_is_ready(self):
+        snapshot = fixture_schedule_reader("at-risk")
+        snapshot["tasks"][1]["status"] = "blocked"
+        snapshot["tasks"][2]["status"] = "blocked"
+        snapshot["tasks"][3]["status"] = "blocked"
+        result = check_schedule("at-risk", lambda _: snapshot)
+        self.assertEqual(result["schedule"]["next_task"]["task_id"], "t2")
 
     def test_demo_disclosure_does_not_depend_on_model_compliance(self):
         client = ScriptedClient(tool_request(), {"role": "assistant", "content": "At risk."})

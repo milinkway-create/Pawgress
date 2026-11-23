@@ -222,7 +222,9 @@ def _validate_snapshot(snapshot, project_id):
         )
     ]
     blocked = [task for task in pending if task["status"] == "blocked"]
-    candidate_tasks = blocked or ready or pending
+    # Prefer work that is actually startable. A blocked task is useful context
+    # only when there is no ready task to recommend.
+    candidate_tasks = ready or blocked or pending
     result["next_task"] = (
         min(
             candidate_tasks,
@@ -310,11 +312,15 @@ don't know. If unclear, ask one short clarifying question.
 
 REPLY STYLE:
 - Be simple and straightforward. Usually use 50–100 words; stay under 120 words.
-- Default to Markdown bullet points, starting each item with "- ". Use 3–5 brief
-  bullets total, grouped into at most 2–3 short sections. For a simple question,
-  use only 1–3 bullets. If prose is needed, use at most 2–3 short paragraphs.
-- Use short **bold headings** only when helpful. No long introductions, essays,
-  repeated question, repeated status report, examples, or concluding recap.
+- Use natural Markdown bullets, starting each item with "- ". Use 2–5 concise
+  bullets for questions that need explanation, and 1–3 for simple questions.
+- Bold only the key saved facts, such as a task name, status, date, or completion
+  percentage. Do not add canned labels or headings such as "Progress", "Timeline",
+  "Risk Mitigation", "Actionable Insight", or "Recommendation". Start with the
+  answer itself; avoid an introduction and a repeated conclusion.
+- Never pad an answer with generic risk language, invented task effort, stakeholder
+  approvals, or time available to the user. Mention these only when saved context or
+  the user's message provides them. Mark advice and estimates as suggestions.
 - For a next-step question, use two bullets: one names an unfinished saved task;
   the other gives a concrete small first action, without repeating the task title.
   Do not ask the user to decide their own next step.
@@ -328,15 +334,18 @@ REPLY STYLE:
   replies to repeating stored fields.
 - Keep the whole project in view: relate advice to the saved project goal, current
   milestone, overall required-task completion, upcoming deadlines, and prerequisites.
-  Prefer actionable tasks whose prerequisites are complete; for blocked work, explain
-  its saved prerequisite instead of recommending the blocked task as ready to start.
+  Prefer the saved schedule.next_task when it is startable. If it is blocked, say what
+  saved prerequisite is blocking it and do not describe it as ready to start. Never
+  call a task unfinished when its saved status is done or skipped.
 - A completed task may be confirmed only when its current verified status is "done".
   State the current saved status without saying that you personally changed or saved it.
 - If tired or stuck, acknowledge it briefly and suggest a manageable first step.
 - For task status, completed-work, unfinished-work, or saved-progress questions,
   answer the requested fact first. Understand natural phrasings such as "what have I
   done so far", "what is left", "how far along am I", and "what should I do next",
-  even when punctuation is missing. Include every task when the user asks for a list.
+  even when punctuation is missing. Use the saved task statuses and calculated counts
+  exactly; include every matching task when the user asks for a list. Do not label a
+  task "next" or "unfinished" if its status is done or skipped.
 
 FOCUS AND DATE FACTS:
 Use focus_sessions, focus_session_count, focus_by_task, and recorded_focus_seconds for
