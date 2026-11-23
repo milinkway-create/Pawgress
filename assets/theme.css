@@ -178,6 +178,9 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 .st-key-project_summary .pg-scene{min-height:145px;height:175px;aspect-ratio:auto}
 .st-key-focus_panel .pg-scene{min-height:190px;height:230px;aspect-ratio:auto}
 .pg-scene.inside .pg-companion{left:43%;width:32%;height:72%;bottom:6%}
+.pg-scene .pg-companion{transition:scale .45s ease}
+.pg-scene .pg-companion.growth-youth{scale:1.08}
+.pg-scene .pg-companion.growth-grown{scale:1.16}
 .pg-scene.inside .pg-bed{left:24%;width:24%;height:29%;bottom:13%}
 .pg-scene.inside .pg-ball{left:39%;width:12%;height:20%;bottom:7%}
 .pg-scene.inside .pg-treat{right:19%;width:17%;height:24%;bottom:13%}
