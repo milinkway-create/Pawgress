@@ -88,6 +88,13 @@ def duration(seconds: int | float) -> str:
     return f"{minutes:02d}:{seconds:02d}"
 
 
+def pet_growth_image(pet_type: str, growth_level: int = 0) -> Path:
+    pet_type = pet_type if pet_type in {"cat", "dog"} else "dog"
+    level = min(2, max(0, int(growth_level)))
+    stage = PET_GROWTH_STAGES[level].lower()
+    return ROOT / "assets" / f"pet_{pet_type}_{stage}.webp"
+
+
 def eyebrow(text: str) -> None:
     st.html(f'<div class="pg-eyebrow">{escape(text)}</div>')
 
@@ -111,9 +118,10 @@ def draw_pet(
     upgrades = upgrades or {}
     settings = preferences()
     selected = st.session_state.get("project_picker")
+    project_snapshot = workspace().snapshot(selected) if selected else None
     pet = (
-        workspace().snapshot(selected)["pet"]
-        if selected
+        project_snapshot["pet"]
+        if project_snapshot
         else {"type": "dog", "name": settings["pet_name"]}
     )
     name = escape(pet["name"], quote=True)
@@ -150,16 +158,12 @@ def draw_pet(
         state in {"focusing", "feeding", "playing", "task_complete", "milestone_complete"}
         and not settings["reduced_motion"]
     )
-    dog_pose = {
-        "feeding": "idle",
-        "playing": "focusing",
-        "task_complete": "session_finished",
-        "milestone_complete": "session_finished",
-    }.get(state, state)
-    if pet["type"] == "cat":
-        pet_image = f'<img class="pg-companion pg-cat {growth_class} {"building" if state == "focusing" and moving else ""}" src="{asset("cat_companion.png")}" alt="{name}, {growth_label} pet, {state_alt}">'
-    else:
-        pet_image = f'<img class="pg-companion pg-dog {growth_class} {"building" if state == "focusing" and moving else ""}" src="{asset(dog_pose + ".png")}" alt="{name}, {growth_label} pet, {state_alt}">'
+    pet_image = (
+        f'<img class="pg-companion pg-{pet["type"]} {growth_class} '
+        f'{"building" if state == "focusing" and moving else ""}" '
+        f'src="{asset(pet_growth_image(pet["type"], growth_level).name)}" '
+        f'alt="{name}, {growth_label} {pet["type"]}, {state_alt}">'
+    )
     toy_level = min(3, max(0, int(upgrades.get("toy", 0))))
     decoration_level = min(3, max(0, int(upgrades.get("decoration", 0))))
     room_features = ""
@@ -193,10 +197,17 @@ def draw_pet(
             else ""
         )
         house_features = f'<div class="pg-house-features">{shelf}{bunting}{lamp}</div>'
-    st.html(f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" data-growth-stage="{growth_label.lower()}" aria-label="{name}, {growth_label} pet, {state_alt}">
+    scene = f'''<div class="pg-scene {"outside" if outside else "inside"} pg-pet-{state}" data-pet-state="{state}" data-growth-stage="{growth_label.lower()}" aria-label="{name}, {growth_label} pet, {state_alt}">
       <img class="pg-world" src="{asset(world)}" alt="{"Home construction stage " + str(stage) if outside else "Your companion’s sunlit room"}">
       {extra}{room_features}{house_features}{pet_image}
-    </div>''')
+    </div>'''
+    if selected and not project_snapshot["project"].get("archived"):
+        project_key = escape(str(selected), quote=True)
+        scene = (
+            f'<a class="pg-pet-chat-link" href="?pet_chat={project_key}#pet-chat-{project_key}" '
+            f'target="_top" aria-label="Chat with {name}">{scene}</a>'
+        )
+    st.html(scene)
 
 
 def notice(text: str) -> None:
@@ -905,22 +916,34 @@ def settings_page() -> None:
 
 def chat_panel(project_id: int | None, read_only=False) -> None:
     ws = workspace()
+    pet = ws.snapshot(project_id)["pet"] if project_id else None
+    companion = ws.companion(project_id) if project_id else {}
+    pet_avatar = (
+        pet_growth_image(pet["type"], companion.get("growth_stage", 0))
+        if pet
+        else LOGO_PATH
+    )
+    start_pet_chat = (
+        project_id is not None
+        and st.query_params.get("pet_chat") == str(project_id)
+    )
+    if start_pet_chat:
+        del st.query_params["pet_chat"]
     with st.container(key="chat_panel"):
-        eyebrow("YOUR PROJECT AGENT")
-        pet = ws.snapshot(project_id)["pet"] if project_id else None
-        st.subheader(f"Chat with {pet['name']}" if project_id else "Plan with Pawgress")
-        st.caption("A clear next step, with a little company along the way.")
+        if project_id:
+            st.html(f'<div id="pet-chat-{project_id}"></div>')
+        eyebrow("YOUR PET COMPANION" if pet else "YOUR PROJECT AGENT")
+        st.subheader(f"Chat with {pet['name']}" if pet else "Plan with Pawgress")
+        st.caption("Ask your pet about saved project progress, next steps, or a tough day.")
         conversation = st.container(height=380, border=False, key="chat_history", autoscroll=True)
         with conversation:
             history = ws.chat_history(project_id) if project_id else []
             if not history:
-                with st.chat_message(
-                    "assistant",
-                    avatar=str(LOGO_PATH),
-                ):
+                with st.chat_message("assistant", avatar=str(pet_avatar)):
                     st.write(
-                        "Tell me what’s on your mind—‘I’m stuck’, ‘I only have 20 minutes’, or a question about your project. English and 中文 are welcome."
-                        if project_id
+                        f"Hi, I’m {pet['name']}! Tell me what’s on your mind—‘I’m stuck’, "
+                        "‘I only have 20 minutes’, or ask about your project. English and 中文 are welcome."
+                        if pet
                         else "Start with a goal and save your plan. Then we can check your real progress together."
                     )
             previous = None
@@ -935,7 +958,7 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 previous = message
                 with st.chat_message(
                     message["role"],
-                    avatar=str(LOGO_PATH) if message["role"] == "assistant" else None,
+                    avatar=str(pet_avatar) if message["role"] == "assistant" else None,
                 ):
                     st.markdown(message["content"])
                     if message.get("activity"):
@@ -945,6 +968,9 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                             st.caption(
                                 "Partial answer · the model reached its output limit. Continue below if you need the rest."
                             )
+        if start_pet_chat:
+            with st.chat_message("assistant", avatar=str(pet_avatar)):
+                st.write(f"Hi, I’m {pet['name']}. What shall we work on together?")
         if read_only:
             st.caption("Archived project · saved conversation is read-only.")
             return
@@ -994,13 +1020,20 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                     if prefs["companion_tone"] == "direct"
                     else "Use a warm, encouraging tone while staying brief and using bullet points."
                 )
+                if pet:
+                    style = (
+                        f"You are {pet['name']}, the user's {pet['type']} pet companion in Pawgress. "
+                        "Speak as the pet in a warm first-person voice, while giving concise, accurate "
+                        "project help grounded in saved records. Never claim to change saved work. "
+                        + style
+                    )
                 with conversation:
                     if not retry:
                         with st.chat_message("user"):
                             st.markdown(prompt)
                     with st.chat_message(
                         "assistant",
-                        avatar=str(LOGO_PATH),
+                        avatar=str(pet_avatar),
                     ):
                         live_reply = st.empty()
                 reply_parts = []
@@ -1083,10 +1116,12 @@ def home_page():
             )
         with companions:
             dog, cat = st.columns(2, gap="small")
-            dog.image(str(ROOT / "assets" / "idle.webp"), caption="Dog buddy", width="stretch")
+            dog.image(
+                str(pet_growth_image("dog", 2)), caption="Grown dog buddy", width="stretch"
+            )
             cat.image(
-                str(ROOT / "assets" / "cat_companion.webp"),
-                caption="Cat buddy",
+                str(pet_growth_image("cat", 2)),
+                caption="Grown cat buddy",
                 width="stretch",
             )
             st.caption("Choose your companion when you start a project.")
@@ -1126,11 +1161,22 @@ def project_list(archived=False):
 
 def overview_page(snapshot, assessment):
     project = snapshot["project"]
-    st.title(project["display_name"])
-    st.caption(
-        f"Today: {local_today().isoformat()} · Deadline: {project['deadline']} · {snapshot['pet']['name']} the {snapshot['pet']['type']}"
-    )
-    st.write(project["goal"])
+    pet = snapshot["pet"]
+    reward = workspace().companion(project["id"])
+    growth_level = min(2, max(0, int(reward.get("growth_stage", 0))))
+    heading, companion = st.columns([5, 1], vertical_alignment="center")
+    with heading:
+        st.title(project["display_name"])
+        st.caption(
+            f"Today: {local_today().isoformat()} · Deadline: {project['deadline']} · {pet['name']} the {pet['type']}"
+        )
+        st.write(project["goal"])
+    with companion:
+        st.image(
+            str(pet_growth_image(pet["type"], growth_level)),
+            caption=f"{pet['name']} · {PET_GROWTH_STAGES[growth_level]}",
+            width=120,
+        )
     a, b, c = st.columns(3)
     a.metric("Project completion", f"{assessment['percent_complete']}%")
     b.metric(
