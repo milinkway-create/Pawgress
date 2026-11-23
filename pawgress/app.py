@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from html import escape
@@ -15,7 +15,6 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import streamlit as st
-from PIL import Image
 
 from .agent import AgentError, ask_project_agent
 from .agent import OllamaClient as AgentClient
@@ -95,21 +94,12 @@ def pet_growth_image(pet_type: str, growth_level: int = 0) -> Path:
     pet_type = pet_type if pet_type in {"cat", "dog"} else "dog"
     level = min(2, max(0, int(growth_level)))
     stage = PET_GROWTH_STAGES[level].lower()
-    source = ROOT / "assets" / f"pet_{pet_type}_{stage}.webp"
-    normalized = Path(gettempdir()) / "pawgress-pet-art" / f"pet_{pet_type}_{stage}_scaled_v2.webp"
+    source = ROOT / "assets" / f"pet_{pet_type}_{stage}.webp.b64"
+    normalized = Path(gettempdir()) / "pawgress-pet-art" / f"pet_{pet_type}_{stage}_art_v3.webp"
     if not normalized.exists():
-        image = Image.open(source).convert("RGBA")
-        visible = image.getchannel("A").point(lambda alpha: 255 if alpha > 32 else 0).getbbox()
-        if visible:
-            image = image.crop(visible)
-        target_height = 565
-        target_width = round(image.width * target_height / image.height)
-        image = image.resize((target_width, target_height), Image.Resampling.LANCZOS)
-        canvas = Image.new("RGBA", (640, 640), (0, 0, 0, 0))
-        canvas.alpha_composite(image, ((640 - target_width) // 2, 50))
         normalized.parent.mkdir(parents=True, exist_ok=True)
         temporary = normalized.with_name(f"{uuid4().hex}.webp")
-        canvas.save(temporary, "WEBP", quality=92, method=4)
+        temporary.write_bytes(b64decode(source.read_text(encoding="ascii").strip()))
         temporary.replace(normalized)
     return normalized
 
