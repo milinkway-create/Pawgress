@@ -600,6 +600,8 @@ class Workspace:
                     "title": task["title"],
                     "due_date": task["due_date"],
                     "status": task["status"],
+                    "skipped": bool(task.get("skipped")),
+                    "depends_on": [str(task_id) for task_id in task.get("depends_on", [])],
                 }
                 for task in snapshot["tasks"]
             ],

@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from pawgress.agent import AgentError, ask_project_agent, check_schedule, fixture_schedule_reader
+from pawgress.app import _reported_completion
 from pawgress.db import PawgressDB
 from pawgress.model_client import OllamaClient
 from pawgress.ui_backend import Workspace
@@ -65,6 +66,50 @@ def test_free_form_chat_is_one_streamed_request_with_fresh_facts(message):
     assert "**Next step**" in "".join(tokens)
     assert result["first_token_seconds"] is not None
     assert result["answer"].startswith("Demo snapshot")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I finished Draft",
+        "I completed the task Draft.",
+        "The task Draft is complete",
+        "Mark task Draft as finished",
+    ],
+)
+def test_chat_completion_intent_requires_an_exact_saved_task(message):
+    tasks = [
+        {"id": 1, "title": "Draft"},
+        {"id": 2, "title": "Draft campaign"},
+    ]
+    candidate, matches = _reported_completion(message, tasks)
+    assert candidate.casefold() == "draft"
+    assert [task["id"] for task in matches] == [1]
+
+
+def test_chat_completion_intent_does_not_act_on_questions_or_ambiguous_titles():
+    tasks = [{"id": 1, "title": "Draft"}, {"id": 2, "title": "Draft"}]
+    assert _reported_completion("Is Draft complete?", tasks) is None
+    candidate, matches = _reported_completion("Draft is finished", tasks)
+    assert candidate == "Draft"
+    assert [task["id"] for task in matches] == [1, 2]
+    assert _reported_completion("I completed Draft campaign", tasks)[1] == []
+
+
+def test_agent_context_connects_tasks_to_prerequisites_and_required_project_progress():
+    snapshot = fixture_schedule_reader("at-risk")
+    snapshot["tasks"][1]["skipped"] = True
+    snapshot["tasks"][3]["depends_on"] = ["t2"]
+    snapshot["tasks"][2]["depends_on"] = ["t1"]
+
+    result = check_schedule("at-risk", lambda _: snapshot)["schedule"]
+    tasks = {task["task_id"]: task for task in result["tasks"]}
+    assert result["total_tasks"] == 3
+    assert result["completed_tasks"] == 1
+    assert result["skipped_tasks"] == 1
+    assert result["completion_percent"] == 33.3
+    assert tasks["t4"]["prerequisite_titles"] == ["Interview classmate A"]
+    assert result["next_task"]["task_id"] == "t3"
 
 
 def test_fast_chat_failure_keeps_context_evidence_and_does_not_accept_partial():
@@ -476,6 +521,92 @@ def test_repeated_quick_action_retries_without_duplicate_user_message(saved_work
     assert not app.exception
     assert [m["role"] for m in ws.chat_history(pid)] == ["user", "assistant"]
     assert len(calls) == 3
+
+
+def test_pet_chat_marks_the_exact_selected_project_task_complete(saved_workspace, monkeypatch):
+    ws, other_project_id = saved_workspace
+    due = date.today() + timedelta(days=24)
+    target_id = ws.save_plan(
+        "Ship a project",
+        due,
+        {
+            "milestones": [
+                {
+                    "title": "Build",
+                    "start_date": date.today().isoformat(),
+                    "due_date": due.isoformat(),
+                    "tasks": [{"title": "Draft", "due_date": due.isoformat()}],
+                }
+            ]
+        },
+        title="Selected campaign",
+        draft_token="selected-campaign",
+        start_date=date.today(),
+    )
+
+    def chat(self, **kwargs):
+        pytest.fail("An exact completion command should not wait for an AI model response.")
+
+    monkeypatch.setattr(OllamaClient, "chat", chat)
+    app = run_app()
+    send_chat(app, "I finished Draft")
+
+    assert not app.exception
+    assert ws.snapshot(target_id)["tasks"][0]["status"] == "done"
+    assert ws.snapshot(other_project_id)["tasks"][0]["status"] == "not_started"
+    assert ws.companion(target_id)["treats"] == 1
+    assert [message["role"] for message in ws.chat_history(target_id)] == ["user", "assistant"]
+    reply = ws.chat_history(target_id)[-1]["content"]
+    assert "I marked **Draft** complete" in reply
+    assert "1/1 required tasks** (100%)" in reply
+    assert "earned 1 treat" in reply
+
+
+def test_pet_chat_completion_does_not_override_unmet_prerequisites(saved_workspace, monkeypatch):
+    ws, _ = saved_workspace
+    start = date.today()
+    due = start + timedelta(days=20)
+    pid = ws.save_plan(
+        "Prepare and publish a campaign",
+        due,
+        {
+            "milestones": [
+                {
+                    "title": "Launch",
+                    "start_date": start.isoformat(),
+                    "due_date": due.isoformat(),
+                    "tasks": [
+                        {"title": "Research", "due_date": (start + timedelta(days=1)).isoformat()},
+                        {
+                            "title": "Publish",
+                            "due_date": (start + timedelta(days=2)).isoformat(),
+                            "depends_on": ["Research"],
+                        },
+                    ],
+                }
+            ]
+        },
+        title="Dependency check",
+        draft_token="dependency-check",
+        start_date=start,
+    )
+    calls = []
+
+    def chat(self, **kwargs):
+        calls.append(kwargs)
+        return {"content": json.dumps({"answer": "This should not be called."})}
+
+    monkeypatch.setattr(OllamaClient, "chat", chat)
+    app = run_app()
+    send_chat(app, "I finished Publish")
+
+    assert not app.exception
+    saved = ws.snapshot(pid)
+    assert [task["status"] for task in saved["tasks"]] == ["not_started", "not_started"]
+    assert ws.companion(pid)["treats"] == 0
+    assert not calls
+    assert "Complete or skip prerequisite(s) first: Research" in ws.chat_history(pid)[-1]["content"]
+    assert "No change was saved" in ws.chat_history(pid)[-1]["content"]
 
 
 def test_empty_budget_response_gets_one_concise_retry_using_same_fresh_context():

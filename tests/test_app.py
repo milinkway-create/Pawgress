@@ -109,8 +109,24 @@ def test_clicking_pet_opens_a_personalized_chat_prompt(workspace):
     assert not message_field.disabled
     assert any(item.label == "Deadline soon" for item in app.button)
     assert any(item.label == "Task steps" for item in app.button)
-    assert any("I won't change them" in item.value for item in app.caption)
+    assert any("I’ll only save an exact match" in item.value for item in app.caption)
     assert any(item.value == "Olive" for item in app.caption)
+    assert not app.exception
+
+
+def test_pet_chat_link_restores_house_in_a_fresh_app_session(workspace):
+    pid = create_project(workspace, "cat", "Olive")
+    app = run_app(open_saved=False)
+
+    # A click on the pet artwork opens the app through a top-level URL. The new
+    # Streamlit session must restore this project instead of defaulting to Home.
+    app.query_params["pet_chat"] = str(pid)
+    app.run()
+
+    assert app.radio(key="navigation").value == "Olive's House"
+    assert any(
+        "Hi, I’m Olive. What shall we work on together?" in item.value for item in app.markdown
+    )
     assert not app.exception
 
 
