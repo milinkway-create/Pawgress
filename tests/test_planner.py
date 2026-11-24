@@ -122,9 +122,7 @@ class LongTaskPlan:
                 {
                     "title": "Plan the layout",
                     "why": "Define the page structure.",
-                    "tasks": [
-                        {"title": "Define page requirements", "day": 2, "duration_days": 1}
-                    ],
+                    "tasks": [{"title": "Define page requirements", "day": 2, "duration_days": 1}],
                 },
                 {
                     "title": "Build the site",
@@ -190,7 +188,11 @@ def test_single_task_longer_than_project_window_is_reported_as_infeasible():
             {
                 "title": "Build",
                 "tasks": [
-                    {"title": "Build responsive web pages", "due_date": "2030-01-03", "duration_days": 4}
+                    {
+                        "title": "Build responsive web pages",
+                        "due_date": "2030-01-03",
+                        "duration_days": 4,
+                    }
                 ],
             }
         ]
