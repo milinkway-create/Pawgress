@@ -225,7 +225,8 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
   overflow-y:auto;overscroll-behavior:contain;}
 .st-key-chat_panel [data-testid="stForm"] {margin-top:auto;}
 @media(max-width:800px) {
-  .st-key-persistent_chat,.st-key-chat_panel {position:static;max-height:none;height:auto;overflow:visible;}
+  .st-key-persistent_chat {top:.5rem;max-height:calc(100vh - 1rem);}
+  .st-key-chat_panel {position:static;max-height:none;height:auto;overflow:visible;}
   .st-key-chat_panel > [data-testid="stVerticalBlock"] {height:auto;}
   .st-key-chat_history {height:220px!important;min-height:220px!important;flex:none;}
 }
