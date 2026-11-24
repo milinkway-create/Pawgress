@@ -52,6 +52,137 @@ Pawgress uses a local Ollama model for AI planning and chat. Install and start O
 6. **Celebrate completion:** when the last required task is completed, Pawgress shows the named pet, completion percentage, completed-task and milestone counts, and recorded focus time. Skipped tasks do not count as required work.
 7. **Archive:** review the celebration and confirm archiving. Archived projects leave the active-project list and become read-only, while their history and rewards remain available from the archived-project list.
 
+
+## Architecture and project diagrams
+
+The diagrams below describe this repository's **local-first Streamlit + Ollama + SQLite implementation**. They separate model-generated suggestions from validated, saved project state. The evaluation figures distinguish internal manual findings, deterministic regression tests, and historical small-model benchmarks; they are not a single AI accuracy score.
+
+### 1. System architecture
+
+```mermaid
+flowchart TD
+    U[User] --> UI[Streamlit interface<br/>pawgress/app.py]
+    UI --> PL[AI planning<br/>pawgress/planner.py]
+    UI --> AG[Project-aware chat<br/>pawgress/agent.py]
+    UI --> EX[Task and focus workflows<br/>task_ui.py / focus_ui.py]
+    PL --> VC[Schema and scheduling validation<br/>pawgress/validation.py]
+    PL <--> MC[Ollama client<br/>pawgress/model_client.py]
+    AG <--> MC
+    MC <--> LLM[Local Qwen model<br/>Default: qwen3:4b]
+    VC --> WS[Workspace and persistence adapter<br/>pawgress/ui_backend.py]
+    EX <--> WS
+    AG --> CT[Fresh selected-project snapshot<br/>project, tasks, deadlines, focus]
+    WS --> CT
+    CT --> AG
+    WS <--> DB[(Local SQLite<br/>pawgress/db.py)]
+    WS --> PET[Pet rewards and growth<br/>Baby → Youth → Grown]
+    PET --> UI
+```
+
+**Design principle:** the LLM proposes and explains, while the application validates plans, owns task state, and stores durable project history. The chat module supports grounded responses; the UI/backend controls actual writes.
+
+### 2. AI planning and chat workflows
+
+```mermaid
+flowchart LR
+    subgraph P[AI project planning]
+        P1[Goal, dates and constraints] --> P2[Structured planning prompt]
+        P2 --> P3[Local Ollama / Qwen inference]
+        P3 --> P4[Milestones, tasks and dependencies]
+        P4 --> P5{Validate dates,<br/>dependencies and constraints}
+        P5 -- Invalid --> P6[Correction or rejection]
+        P6 --> P2
+        P5 -- Valid --> P7[User review and approval]
+        P7 --> P8[(Save in SQLite)]
+    end
+    subgraph C[Context-aware assistance]
+        C1[User asks a question] --> C2[Load latest selected-project snapshot]
+        C2 --> C3[Grounded prompt and local model]
+        C3 --> C4[Project-specific reply]
+    end
+    P8 --> C2
+    C4 --> C5[User works in task / focus UI]
+    C5 --> P8
+```
+
+Plan review is **human-in-the-loop**; invalid plans are not silently accepted. Chat can offer advice grounded in the latest saved data, but an answer should not be treated as proof that a database change occurred.
+
+### 3. Evaluation framework
+
+```mermaid
+flowchart TD
+    E[Pawgress evaluation] --> M[Manual scenario testing<br/>50 initial cases]
+    E --> A[Automated regression tests<br/>208 passed + 10 subtests documented]
+    E --> B[Model / pipeline evaluations<br/>Synthetic and optional live runs]
+    M --> M1[Planning quality, chat accuracy,<br/>feature integration and usability]
+    A --> A1[Dates, dependencies, persistence,<br/>focus, rewards and archive behavior]
+    B --> B1[Schema acceptance, schedule checks,<br/>grounding and response timing]
+    M1 --> R[Diagnose and improve]
+    A1 --> R
+    B1 --> R
+    R --> T[Retest to check for regressions]
+```
+
+**Initial internal manual results** (team-provided, 50 cases):
+
+| Classification | Cases | Share |
+| --- | ---: | ---: |
+| Passed without reported issues | 15 | 30% |
+| Issues or concerns identified | 32 | 64% |
+| Partial / further validation needed | 3 | 6% |
+
+These are **initial development findings**, not a post-fix pass rate or external user study. The `DETAILED_EXPLANATION.md` records **208 passing regression tests and 10 passing subtests** at its verification checkpoint. These scripted tests establish expected code behavior, not universal LLM factual accuracy.
+
+The historical `evaluation/REPORT.md` includes a small-model baseline comparison: **accepted date-valid plans 0/3** with a plain prompt versus **2/3** with a structured production prompt, schema, and validator. This narrow three-goal comparison used **qwen3:0.6b**, not the default qwen3:4b; the report cautions against generalizing these figures to the default model or to semantic plan quality.
+
+### 4. Iterative debugging and regression loop
+
+```mermaid
+flowchart TD
+    X[Run representative test case] --> Y[Compare expected and actual behavior]
+    Y --> Z{Problem detected?}
+    Z -- Yes --> C[Locate cause: prompt / model,<br/>validation / scheduling, or stale state]
+    C --> F[Apply targeted fix]
+    F --> N[Repeat scenario and run regression tests]
+    N --> Y
+    Z -- No --> G[Record result and continue testing]
+```
+
+Model behavior can vary between runs, so fixing one output is not enough: repeat the scenario and test adjacent workflows. In particular, verify that task status and focus records match the database, that dependencies and deadlines remain valid, and that reopening a completed task cannot award another treat.
+
+### 5. Pet engagement and progress loop
+
+```mermaid
+flowchart LR
+    O[Overwhelming project goal] --> P[AI breaks work into manageable steps]
+    P --> F[User selects a task and focuses]
+    F --> C[User marks progress or completes task]
+    C --> S[(Persistent project state)]
+    S --> R[First completion earns one treat]
+    R --> V[Feed / play / unlock room and toys]
+    S --> G[Pet visuals reflect growth<br/>Baby → Youth → Grown]
+    V --> H[Greater sense of connection and motivation]
+    G --> H
+    H --> F
+```
+
+The pet is designed as a visible companion to progress, not merely a score counter. The model does not award treats directly; application rules keep rewards persistent and prevent repeat claims for the same task.
+
+### 6. Semester journey and future directions
+
+```mermaid
+flowchart LR
+    I[Initial idea<br/>AI planner + virtual pet] --> D[Implementation<br/>planning, tasks and focus]
+    D --> E[Evaluation<br/>manual tests and automated checks]
+    E --> FE[Final rehearsal feedback]
+    FE --> IMP[Refine chat usability,<br/>pet stages and emotional engagement]
+    IMP --> NEXT[Further reliability and usability polish]
+    NEXT -. Future concept .-> DP[Interactive desktop pet<br/>quick AI chat and reminders]
+    NEXT -. Future concept .-> COL[Accounts and collaboration<br/>multi-user data and synchronization]
+```
+
+**Product vision:** make it easier to start an overwhelming project, more rewarding to continue, and more meaningful to finish. Desktop integration and collaborative accounts are **proposed future directions**, not claims about current functionality.
+
 ## Tests and lint
 
 ```bash
