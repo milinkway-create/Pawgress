@@ -20,6 +20,14 @@ _REASONING = re.compile(
     r"(?:思考过程|分析过程|让我们分析)\s*[:：]?)"
 )
 _TAG = re.compile(r"<\s*(/?)\s*(think|analysis|reasoning)\s*>", re.I)
+_INTERNAL_TASK_ID = re.compile(
+    r"(?i)\s*(?:\(\s*)?[\"']?task[_ ]id[\"']?\s*:\s*[\"']?[A-Za-z0-9_-]+[\"']?\s*\)?"
+)
+
+
+def _natural_language(text):
+    """Hide internal task identifiers if a model accidentally adds one to a reply."""
+    return re.sub(r"\s+([,.;:!?])", r"\1", _INTERNAL_TASK_ID.sub("", text)).strip()
 
 
 def _without_reasoning(text):
@@ -70,7 +78,7 @@ def public_text(text, *, allow_proposed=False):
             clean = "\n\n".join(blocks)
         else:
             return ""
-    return "" if _REASONING.search(clean) else clean.strip()
+    return "" if _REASONING.search(clean) else _natural_language(clean)
 
 
 def decode_answer(raw):
