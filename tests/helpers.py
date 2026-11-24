@@ -30,7 +30,8 @@ def navigate(app, section):
 
 
 def send_chat(app, text):
-    field = next(item for item in app.text_input if item.label == "Message your pet")
+    fields = list(app.text_input) + list(app.text_area)
+    field = next(item for item in fields if item.label == "Message your pet")
     pet_name = next(
         item.label.removeprefix("Send to ")
         for item in app.button
