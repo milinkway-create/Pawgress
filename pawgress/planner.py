@@ -75,8 +75,10 @@ PLAN_SCHEMA = {
 
 PLANNING_PROMPT = (
     "You are a practical goal-specific project planner. Return compact JSON only. "
-    "Choose milestone count within the requested detail preference, and choose tasks and realistic "
-    "durations from the work and dependencies. The application will divide the project calendar evenly across milestones. Use only essential tasks and brief action titles. "
+    "Choose a milestone count within the requested detail preference when the project window permits it. "
+    "Prefer a count whose shortest evenly divided milestone window can contain the longest task duration. "
+    "If needed, the application may combine adjacent milestones to preserve every task and its duration; it never removes work or shortens estimates. "
+    "Choose realistic tasks and durations from the work and dependencies. Use only essential tasks and brief action titles. "
     "Project days are inclusive. Task day is its inclusive finish day and duration_days gives its "
     "inclusive work span. The application divides the project window evenly across your milestones. "
     "Keep tasks within their milestone's portion of the project; their start is task.day - duration_days + 1. "
@@ -140,9 +142,11 @@ def milestone_preference(level):
     return MILESTONE_LEVELS[level]
 
 
-def _check_milestone_count(plan, preference):
+def _check_milestone_count(plan, preference, *, allow_fewer=False):
     count = len(plan["milestones"])
-    if count < preference["min"] or (preference["max"] is not None and count > preference["max"]):
+    if (count < preference["min"] and not allow_fewer) or (
+        preference["max"] is not None and count > preference["max"]
+    ):
         raise PlanValidationError(
             f"The selected milestone detail is {preference['label']}, but the model returned {count}. "
             "Revise the milestone breakdown without duplicating work or inventing filler."
@@ -265,14 +269,58 @@ def _distribute_milestone_dates_evenly(plan, project_start, project_deadline):
         raise PlanValidationError("Plan must contain at least one milestone.")
 
     total_days = (project_deadline - project_start).days + 1
-    if total_days < len(milestones):
+    longest_task = max(
+        (
+            (task.get("duration_days", 1), task.get("title", "Task"), index)
+            for index, milestone in enumerate(milestones)
+            for task in milestone.get("tasks", [])
+            if isinstance(task.get("duration_days", 1), int)
+            and not isinstance(task.get("duration_days", 1), bool)
+            and task.get("duration_days", 1) >= 1
+        ),
+        default=(1, "Task", 0),
+    )
+    max_duration, longest_title, _ = longest_task
+    if max_duration > total_days:
         raise PlanValidationError(
-            f"The {total_days}-day project window cannot fit {len(milestones)} milestones; "
-            "reduce the milestone count or extend the deadline."
+            f"Task '{longest_title}' needs {max_duration} calendar days, but the entire project "
+            f"window has only {total_days}. Extend the project dates or revise this task estimate."
         )
 
-    base_days, extra_days = divmod(total_days, len(milestones))
+    # A phase cannot be shorter than the longest task assigned to it. Merge
+    # neighboring phases until every equal window can contain the full duration.
+    max_milestones = total_days // max_duration
     corrections = []
+    while len(milestones) > max_milestones:
+        longest_index = max(
+            range(len(milestones)),
+            key=lambda index: max(
+                (
+                    task.get("duration_days", 1)
+                    for task in milestones[index].get("tasks", [])
+                    if isinstance(task.get("duration_days", 1), int)
+                    and not isinstance(task.get("duration_days", 1), bool)
+                    and task.get("duration_days", 1) >= 1
+                ),
+                default=0,
+            ),
+        )
+        merge_index = min(longest_index, len(milestones) - 2)
+        first, second = milestones[merge_index : merge_index + 2]
+        first_title = str(first.get("title", "Milestone")).strip()
+        second_title = str(second.get("title", "Milestone")).strip()
+        first["title"] = f"{first_title} / {second_title}"
+        first["tasks"] = [*first.get("tasks", []), *second.get("tasks", [])]
+        reasons = [
+            str(reason).strip()
+            for reason in (first.get("rationale"), second.get("rationale"))
+            if reason and str(reason).strip()
+        ]
+        if reasons:
+            first["rationale"] = " ".join(reasons)
+        milestones.pop(merge_index + 1)
+
+    base_days, extra_days = divmod(total_days, len(milestones))
     next_start = project_start
     for index, milestone in enumerate(milestones):
         milestone_start = next_start
@@ -794,7 +842,10 @@ def generate_plan(
                     "The response hit its output budget; use shorter titles/reasons and only essential tasks."
                 )
             parsed = deepcopy(_calendar_model_plan(json.loads(content), start_day, window_days))
+            requested_milestone_count = len(parsed["milestones"])
+            _check_milestone_count(parsed, preference)
             date_corrections = _distribute_milestone_dates_evenly(parsed, start_day, deadline_day)
+            milestone_count_reduced = len(parsed["milestones"]) < requested_milestone_count
             plan = validate_plan(
                 parsed,
                 deadline_day.isoformat(),
@@ -802,7 +853,7 @@ def generate_plan(
                 require_schedule=True,
                 constraints=supplied_constraints,
             )
-            _check_milestone_count(plan, preference)
+            _check_milestone_count(plan, preference, allow_fewer=milestone_count_reduced)
             plan["applied_constraints"] = constraint_summary
             if date_corrections:
                 plan["automatic_corrections"] = date_corrections
