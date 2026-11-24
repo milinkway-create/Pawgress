@@ -1,9 +1,15 @@
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
 
-from pawgress.planner import PlanValidationError, generate_plan, validate_plan
+from pawgress.planner import (
+    PlanValidationError,
+    _distribute_milestone_dates_evenly,
+    generate_plan,
+    validate_plan,
+)
 
 FIXTURES = Path(__file__).parents[1] / "data" / "fixtures"
 
@@ -107,3 +113,87 @@ def test_invalid_window_rejected_before_model_request():
 
     with pytest.raises(PlanValidationError, match="before the start date"):
         generate_plan("Ship", "2030-01-01", client=NeverCalled(), start_date="2030-01-02")
+
+
+class LongTaskPlan:
+    def chat(self, **kwargs):
+        plan = {
+            "milestones": [
+                {
+                    "title": "Plan the layout",
+                    "why": "Define the page structure.",
+                    "tasks": [
+                        {"title": "Define page requirements", "day": 2, "duration_days": 1}
+                    ],
+                },
+                {
+                    "title": "Build the site",
+                    "why": "Create the agreed pages.",
+                    "tasks": [
+                        {
+                            "title": "Build responsive web pages",
+                            "day": 7,
+                            "duration_days": 4,
+                            "estimated_minutes": 240,
+                        }
+                    ],
+                },
+                {
+                    "title": "Review the site",
+                    "why": "Check the finished pages.",
+                    "tasks": [
+                        {
+                            "title": "Review responsive pages",
+                            "day": 10,
+                            "duration_days": 1,
+                            "depends_on": ["Build responsive web pages"],
+                        }
+                    ],
+                },
+            ]
+        }
+        return {"message": {"content": json.dumps(plan)}}
+
+
+def test_generation_merges_milestones_to_fit_long_task_without_changing_estimates():
+    plan = generate_plan(
+        "Build and review a small responsive website",
+        "2030-01-10",
+        client=LongTaskPlan(),
+        start_date="2030-01-01",
+        milestone_detail="low",
+    )
+    milestones = plan["milestones"]
+    tasks = [task for milestone in milestones for task in milestone["tasks"]]
+    by_title = {task["title"]: task for task in tasks}
+
+    assert len(milestones) == 2
+    assert [task["title"] for task in tasks] == [
+        "Define page requirements",
+        "Build responsive web pages",
+        "Review responsive pages",
+    ]
+    assert by_title["Build responsive web pages"]["duration_days"] == 4
+    assert by_title["Build responsive web pages"]["estimated_minutes"] == 240
+    assert by_title["Build responsive web pages"]["due_date"] == "2030-01-09"
+    assert by_title["Review responsive pages"]["due_date"] == "2030-01-10"
+    assert milestones[0]["start_date"] == "2030-01-01"
+    assert milestones[0]["due_date"] == "2030-01-05"
+    assert milestones[1]["start_date"] == "2030-01-06"
+    assert milestones[1]["due_date"] == "2030-01-10"
+    assert plan["planned_completion_date"] == "2030-01-10"
+
+
+def test_single_task_longer_than_project_window_is_reported_as_infeasible():
+    plan = {
+        "milestones": [
+            {
+                "title": "Build",
+                "tasks": [
+                    {"title": "Build responsive web pages", "due_date": "2030-01-03", "duration_days": 4}
+                ],
+            }
+        ]
+    }
+    with pytest.raises(PlanValidationError, match="entire project window has only 3"):
+        _distribute_milestone_dates_evenly(plan, date(2030, 1, 1), date(2030, 1, 3))
