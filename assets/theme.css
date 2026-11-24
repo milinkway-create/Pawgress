@@ -95,7 +95,7 @@ div.stFormSubmitButton > button[kind="primary"]:hover {
 .st-key-focus_clock_panel {margin-top:.7rem; padding:1rem 1.2rem;}
 .st-key-focus_pet_panel {background:linear-gradient(150deg,#f7fbff 10%,#f6f9fc 58%,#fff7ed);}
 .st-key-focus_pet_panel .pg-scene {min-height:265px;height:290px;aspect-ratio:auto;}
-.st-key-chat_panel {position: sticky; top: 1rem; padding: 0; background:transparent;
+.st-key-chat_panel {padding: 0; background:transparent;
   border:0; box-shadow:none;}
 .st-key-chat_history {border: 0!important;}
 .st-key-chat_panel [data-testid="stChatMessage"] {
@@ -217,7 +217,8 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 .pg-scene .pg-ball.pg-toy-level-1 {filter:drop-shadow(0 2px 3px #6c829455);}
 .pg-scene .pg-ball.pg-toy-level-2 {filter:drop-shadow(0 3px 4px #6c829477);}
 .pg-scene .pg-ball.pg-toy-level-3 {filter:drop-shadow(0 0 5px #f0c87888);}
-.st-key-persistent_chat {position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:hidden;}
+.st-key-persistent_chat {position:sticky;top:1rem;align-self:flex-start;
+  max-height:calc(100vh - 2rem);overflow-y:auto;overscroll-behavior:contain;z-index:5;}
 .st-key-chat_panel {height:calc(100vh - 2rem);max-height:920px;display:flex;flex-direction:column;overflow:hidden;}
 .st-key-chat_panel > [data-testid="stVerticalBlock"] {height:100%;min-height:0;display:flex;flex-direction:column;}
 .st-key-chat_history {flex:1 1 auto;min-height:130px!important;height:auto!important;max-height:none!important;
@@ -243,7 +244,6 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 @media(max-width:680px){.st-key-welcome_panel [data-testid="stHorizontalBlock"]{flex-direction:column-reverse}.st-key-welcome_panel [data-testid="stImage"] img{height:150px}}
 
 /* Project workflow: an accessible side assistant stacks below content on mobile. */
-.st-key-persistent_chat { position: sticky; top: 1rem; max-height: 92vh; overflow-y: auto; }
 .pg-pet-feeding.pg-scene .pg-companion {animation: pg-pet-bounce .55s ease-in-out 3 alternate; transform-origin:50% 95%;}
 .pg-pet-playing.pg-scene .pg-companion {animation: pg-pet-play .7s ease-in-out 3 alternate; transform-origin:50% 95%;}
 .pg-pet-task_complete.pg-scene .pg-companion,.pg-pet-milestone_complete.pg-scene .pg-companion,
@@ -293,7 +293,6 @@ button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-prim
 [data-testid="stExpander"] details > summary { min-height: 2.65rem; padding-block: .35rem; }
 [data-testid="stExpander"] details > summary p { font-size: .9rem; font-weight: 600; }
 [data-testid="stForm"] [data-testid="stHorizontalBlock"] { align-items: end; gap: .55rem; }
-@media (max-width: 800px) { .st-key-persistent_chat { position: static; max-height: none; } }
 @media (prefers-reduced-motion: reduce) { .pg-celebrate,.pg-pet-feeding .pg-companion,.pg-pet-playing .pg-companion,.pg-pet-task_complete .pg-companion,.pg-pet-milestone_complete .pg-companion,.pg-pet-session_finished .pg-companion { animation: none; } }
 
 /* Every scene uses the same square pet slot; normalized artwork then stays the same visual height. */
