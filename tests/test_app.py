@@ -62,7 +62,7 @@ def test_saved_project_has_readonly_overview_and_all_four_sections(workspace):
         "Project Settings",
     ]
     assert not app.chat_input
-    assert any(item.label == "Message your pet" for item in app.text_input)
+    assert any(item.label == "Message your pet" for item in app.text_area)
     navigate(app, "Timeline & Focus")
     assert button(app, "Start focus session")
     task = workspace.snapshot(pid)["tasks"][0]
@@ -105,7 +105,7 @@ def test_clicking_pet_opens_a_personalized_chat_prompt(workspace):
         "Hi, I’m Olive. What shall we work on together?" in item.value for item in app.markdown
     )
     assert not app.chat_input
-    message_field = next(item for item in app.text_input if item.label == "Message your pet")
+    message_field = next(item for item in app.text_area if item.label == "Message your pet")
     assert not message_field.disabled
     assert any(item.label == "Deadline soon" for item in app.button)
     assert any(item.label == "Task steps" for item in app.button)
