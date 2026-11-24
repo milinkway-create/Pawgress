@@ -6,13 +6,14 @@ from datetime import date, datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
+from streamlit.testing.v1 import AppTest
 
 from pawgress.agent import AgentError, ask_project_agent, check_schedule, fixture_schedule_reader
-from pawgress.app import _requested_task_status
+from pawgress.app import _requested_task_status, _requested_task_statuses
 from pawgress.db import PawgressDB
 from pawgress.model_client import OllamaClient
 from pawgress.ui_backend import Workspace
-from tests.helpers import button, navigate, run_app, send_chat
+from tests.helpers import APP, button, navigate, run_app, send_chat
 
 
 class StreamingClient:
@@ -103,6 +104,23 @@ def test_chat_status_commands_match_explicit_task_and_status(message, expected_s
     assert title.casefold() == "prepare final deliverables"
     assert status == expected_status
     assert [task["id"] for task in matches] == [243]
+
+
+def test_chat_parses_multiple_newline_separated_status_commands():
+    tasks = [
+        {"id": 245, "title": "Create wireframes for key pages"},
+        {"id": 246, "title": "Finalize UI/UX designs"},
+    ]
+    requests = _requested_task_statuses(
+        'mark "Create wireframes for key pages" as complete\n'
+        'mark "Finalize UI/UX designs" as complete',
+        tasks,
+    )
+    assert requests is not None
+    assert [(item[0], item[1], [task["id"] for task in item[2]]) for item in requests] == [
+        ("Create wireframes for key pages", "done", [245]),
+        ("Finalize UI/UX designs", "done", [246]),
+    ]
 
 
 def test_chat_completion_intent_does_not_act_on_questions_or_ambiguous_titles():
@@ -656,6 +674,81 @@ def test_pet_chat_marks_the_exact_selected_project_task_complete(saved_workspace
     assert "I marked **Draft** complete" in reply
     assert "1/1 required tasks** (100%)" in reply
     assert "earned 1 treat" in reply
+
+
+def test_pet_chat_completes_two_named_tasks_and_updates_timeline_in_same_render(
+    saved_workspace, monkeypatch
+):
+    ws, _ = saved_workspace
+    start = date.today()
+    due = start + timedelta(days=14)
+    project_id = ws.save_plan(
+        "Design the project interface",
+        due,
+        {
+            "milestones": [
+                {
+                    "title": "Interface design",
+                    "start_date": start.isoformat(),
+                    "due_date": due.isoformat(),
+                    "tasks": [
+                        {
+                            "title": "Create wireframes for key pages",
+                            "due_date": (start + timedelta(days=3)).isoformat(),
+                        },
+                        {
+                            "title": "Finalize UI/UX designs",
+                            "due_date": (start + timedelta(days=5)).isoformat(),
+                            "depends_on": ["Create wireframes for key pages"],
+                        },
+                        {"title": "Review the final prototype", "due_date": due.isoformat()},
+                    ],
+                }
+            ]
+        },
+        title="Interface design project",
+        draft_token="chat-multi-complete",
+        start_date=start,
+    )
+
+    def chat(self, **kwargs):
+        pytest.fail("Exact task completion commands should not call the language model.")
+
+    monkeypatch.setattr(OllamaClient, "chat", chat)
+    app = run_app()
+    navigate(app, "Timeline & Focus")
+    send_chat(
+        app,
+        'mark "Create wireframes for key pages" as complete\n'
+        'mark "Finalize UI/UX designs" as complete',
+    )
+
+    assert not app.exception
+    tasks = {task["title"]: task for task in ws.snapshot(project_id)["tasks"]}
+    assert tasks["Create wireframes for key pages"]["status"] == "done"
+    assert tasks["Finalize UI/UX designs"]["status"] == "done"
+    wireframe_id = tasks["Create wireframes for key pages"]["id"]
+    design_id = tasks["Finalize UI/UX designs"]["id"]
+    assert app.selectbox(key=f"task_status_{project_id}_{wireframe_id}").value == "done"
+    assert app.selectbox(key=f"task_status_{project_id}_{design_id}").value == "done"
+    reply = ws.chat_history(project_id)[-1]["content"]
+    assert "Create wireframes for key pages" in reply
+    assert "Finalize UI/UX designs" in reply
+    assert "2/3 required tasks" in reply
+
+
+def test_fresh_session_restores_project_and_section_from_url(saved_workspace):
+    _, project_id = saved_workspace
+    app = AppTest.from_file(str(APP))
+    app.query_params["route"] = "project"
+    app.query_params["project"] = str(project_id)
+    app.query_params["section"] = "Timeline & Focus"
+    app.run()
+
+    assert not app.exception
+    assert app.radio(key="navigation").value == "Timeline & Focus"
+    assert app.query_params["project"] == str(project_id)
+    assert app.query_params["route"] == "project"
 
 
 def test_pet_chat_completion_does_not_override_unmet_prerequisites(saved_workspace, monkeypatch):
