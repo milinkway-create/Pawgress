@@ -1573,7 +1573,12 @@ def _handle_chat_status_submit(project_id: int) -> None:
         st.session_state[f"chat_status_handled_{project_id}"] = True
         return
     earned_before = set(ws.companion(project_id).get("earned_tasks", []))
-    if not apply_task_statuses(project_id, changed_ids, status):
+    saved_successfully = (
+        apply_task_status(project_id, changed_ids[0], status)
+        if len(changed_ids) == 1
+        else apply_task_statuses(project_id, changed_ids, status)
+    )
+    if not saved_successfully:
         error = st.session_state.pop("task_update_error", "The task could not be updated.")
         titles = " and ".join(f"**{saved_before[item]['title']}**" for item in changed_ids)
         answer = f"I couldn’t update {titles}. {error} I haven’t changed anything."
@@ -1585,7 +1590,8 @@ def _handle_chat_status_submit(project_id: int) -> None:
             answer = _completion_chat_reply(project_id, changed_ids, earned_before)
         else:
             titles = " and ".join(f"**{saved[task_id]['title']}**" for task_id in changed_ids)
-            answer = f"Updated — {titles} are now **{STATUS_LABELS[status]}**."
+            verb = "is" if len(changed_ids) == 1 else "are"
+            answer = f"Updated — {titles} {verb} now **{STATUS_LABELS[status]}**."
         if already_ids:
             already_names = " and ".join(f"**{saved[item]['title']}**" for item in already_ids)
             answer += f" {already_names} {('were' if len(already_ids) > 1 else 'was')} already marked **{STATUS_LABELS[status]}**."
