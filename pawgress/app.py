@@ -174,22 +174,49 @@ def _requested_task_status(message: str, tasks: list[dict]) -> tuple[str, str, l
     return candidate, requested_status, matches
 
 
-def _completion_chat_reply(project_id: int, task_id: int, earned_before: set[int]) -> str:
+def _requested_task_statuses(
+    message: str, tasks: list[dict]
+) -> list[tuple[str, str, list[dict]]] | None:
+    """Parse one or more exact task-status commands, including newline-separated requests."""
+    lines = [re.sub(r"^\s*[-*•]\s*", "", line).strip() for line in message.splitlines()]
+    lines = [line for line in lines if line]
+    if not lines:
+        lines = [message.strip()]
+    requests = [_requested_task_status(line, tasks) for line in lines]
+    if any(request is None for request in requests):
+        return None
+    if len({request[1] for request in requests}) > 1:
+        return None
+    return requests
+
+
+def _completion_chat_reply(
+    project_id: int, task_id: int | list[int], earned_before: set[int]
+) -> str:
     """Confirm a successfully saved task update using current project records."""
     ws = workspace()
     snapshot = ws.snapshot(project_id)
     summary = ws.completion_summary(project_id)
     companion = ws.companion(project_id)
     task_by_id = {task["id"]: task for task in snapshot["tasks"]}
-    completed_task = task_by_id[task_id]
+    task_ids = [task_id] if isinstance(task_id, int) else task_id
+    completed_tasks = [task_by_id[item] for item in task_ids]
+    completed_names = " and ".join(f"**{task['title']}**" for task in completed_tasks)
     required = summary["required_tasks"]
     percent = round(summary["completed_tasks"] / required * 100) if required else 0
+    opening = f"Nice work! I marked {completed_names} complete."
     parts = [
-        f"Nice work! I marked **{completed_task['title']}** complete.",
+        opening,
         f"Your project is now at **{summary['completed_tasks']}/{required} required tasks** ({percent}%).",
     ]
-    if task_id in companion.get("earned_tasks", []) and task_id not in earned_before:
+    new_treats = sum(
+        task_id in companion.get("earned_tasks", []) and task_id not in earned_before
+        for task_id in task_ids
+    )
+    if new_treats == 1:
         parts.append(f"{snapshot['pet']['name']} earned 1 treat for this task.")
+    elif new_treats > 1:
+        parts.append(f"{snapshot['pet']['name']} earned {new_treats} treats for these tasks.")
     if summary["complete"]:
         parts.append("All required tasks are complete—your project celebration is ready.")
         return " ".join(parts)
@@ -1130,12 +1157,13 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
         prompt = st.session_state.pop(f"pending_chat_prompt_{project_id}", None)
         retry = False
         with st.form(f"pet_chat_form_{project_id}", clear_on_submit=True, border=False):
-            typed = st.text_input(
+            typed = st.text_area(
                 "Message your pet",
                 placeholder="Ask anything about your project or a task…",
                 key=f"chat_input_{project_id}",
                 disabled=project_id is None,
                 max_chars=2000,
+                height=68,
                 label_visibility="collapsed",
             )
             submitted = st.form_submit_button(
@@ -1143,8 +1171,13 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 type="primary",
                 disabled=project_id is None,
                 width="stretch",
+                on_click=_handle_chat_status_submit if project_id else None,
+                args=(project_id,) if project_id else (),
             )
-        prompt = typed if submitted and typed.strip() else prompt
+        status_handled = bool(
+            project_id and st.session_state.pop(f"chat_status_handled_{project_id}", False)
+        )
+        prompt = None if status_handled else (typed if submitted and typed.strip() else prompt)
         last_error = st.session_state.get(f"chat_error_{project_id}")
         if last_error:
             st.warning(last_error["message"])
@@ -1155,73 +1188,6 @@ def chat_panel(project_id: int | None, read_only=False) -> None:
                 retry = True
             if not retry:
                 ws.append_chat(project_id, "user", prompt)
-                request = _requested_task_status(prompt, ws.snapshot(project_id)["tasks"])
-                if request:
-                    claimed_title, requested_status, matches = request
-                    if len(matches) != 1:
-                        snapshot = ws.snapshot(project_id)
-                        if not matches:
-                            answer = (
-                                f"I couldn't find “{claimed_title}” in this project. "
-                                "Please check the task name in Timeline & Focus. I haven’t changed anything."
-                            )
-                        else:
-                            milestone_titles = {
-                                str(milestone["id"]): milestone["title"]
-                                for milestone in snapshot["milestones"]
-                            }
-                            locations = ", ".join(
-                                milestone_titles.get(str(task["milestone_id"]), "a milestone")
-                                for task in matches
-                            )
-                            answer = (
-                                f"I found more than one task named “{claimed_title}” "
-                                f"({locations}). Which one do you mean? I haven’t changed anything."
-                            )
-                        ws.append_chat(project_id, "assistant", answer)
-                        st.rerun()
-                    task = matches[0]
-                    status_label = STATUS_LABELS[requested_status]
-                    if task["status"] == requested_status:
-                        ws.append_chat(
-                            project_id,
-                            "assistant",
-                            f"**{task['title']}** is already marked **{status_label}**.",
-                        )
-                        st.rerun()
-                    earned_before = set(ws.companion(project_id).get("earned_tasks", []))
-                    if not apply_task_status(project_id, task["id"], requested_status):
-                        error = st.session_state.pop(
-                            "task_update_error", "The task could not be updated."
-                        )
-                        ws.append_chat(
-                            project_id,
-                            "assistant",
-                            f"I couldn't update **{task['title']}**: {error} "
-                            "I haven’t changed anything.",
-                        )
-                        st.rerun()
-                    saved_task = next(
-                        item
-                        for item in ws.snapshot(project_id)["tasks"]
-                        if item["id"] == task["id"]
-                    )
-                    if saved_task["status"] != requested_status:
-                        ws.append_chat(
-                            project_id,
-                            "assistant",
-                            f"I couldn't confirm the update to **{task['title']}**. "
-                            "Please check its status in Timeline & Focus.",
-                        )
-                        st.rerun()
-                    answer = (
-                        _completion_chat_reply(project_id, task["id"], earned_before)
-                        if requested_status == "done"
-                        else f"Updated — **{task['title']}** is now **{status_label}**."
-                    )
-                    ws.append_chat(project_id, "assistant", answer)
-                    st.session_state.pop(f"chat_error_{project_id}", None)
-                    st.rerun()
             try:
                 prefs = preferences()
                 style = (
@@ -1301,6 +1267,49 @@ def go_project(project_id):
     st.session_state.pending_nav = "Overview"
     st.session_state.route = "project"
     st.rerun()
+
+
+def restore_location(projects, ws):
+    """Restore the last route and selected project from the browser URL once per session."""
+    if st.session_state.get("_location_initialized"):
+        return
+    routes = {"home", "active", "archived", "create", "project", "celebrate"}
+    route = st.query_params.get("route", "home")
+    if route not in routes:
+        route = "home"
+    raw_project = st.query_params.get("project")
+    project_ids = {item["id"] for item in projects}
+    try:
+        project_id = int(raw_project) if raw_project else None
+    except (TypeError, ValueError):
+        project_id = None
+    if project_id not in project_ids:
+        project_id = None
+    if project_id is not None:
+        st.session_state.project_picker = project_id
+        pet = ws.snapshot(project_id)["pet"]
+        options = ["Overview", "Timeline & Focus", f"{pet['name']}'s House", "Project Settings"]
+        section = st.query_params.get("section", "Overview")
+        st.session_state.navigation = section if section in options else "Overview"
+    elif route in {"project", "celebrate"}:
+        route = "home"
+    st.session_state.route = route
+    st.session_state._location_initialized = True
+
+
+def persist_location(selected):
+    """Keep browser refreshes on the current route, project, and project section."""
+    route = st.session_state.get("route", "home")
+    if selected is None and route in {"project", "celebrate"}:
+        route = "home"
+        st.session_state.route = route
+    st.query_params["route"] = route
+    if selected is None:
+        st.query_params.pop("project", None)
+        st.query_params.pop("section", None)
+        return
+    st.query_params["project"] = str(selected)
+    st.query_params["section"] = st.session_state.get("navigation", "Overview")
 
 
 def home_page():
@@ -1479,6 +1488,110 @@ def apply_task_status(project_id, task_id, status):
     except (ValueError, KeyError, sqlite3.Error) as error:
         st.session_state.task_update_error = str(error)
         return False
+
+
+def apply_task_statuses(project_id, task_ids, status):
+    """Save same-status chat updates together and sync visible task controls."""
+    try:
+        was_complete = workspace().completion_summary(project_id)["complete"]
+        before = workspace().companion(project_id)
+        workspace().update_tasks(project_id, task_ids, status)
+        maybe_celebrate_completion(project_id, was_complete)
+        after = workspace().companion(project_id)
+        new_rewards = len(after["earned_tasks"]) > len(before["earned_tasks"])
+        milestone_reward = len(after["earned_milestones"]) > len(before["earned_milestones"])
+        if status == "done" and new_rewards:
+            pet = workspace().snapshot(project_id)["pet"]
+            st.session_state[f"pet_event_{project_id}"] = {
+                "kind": "milestone_complete" if milestone_reward else "task_complete",
+                "until": time.time() + 18,
+                "message": f"{pet['name']} celebrates your completed tasks and earns treats!",
+            }
+        for task_id in task_ids:
+            st.session_state[f"task_status_{project_id}_{task_id}"] = status
+            st.session_state[f"task_done_{project_id}_{task_id}"] = status == "done"
+        return True
+    except (ValueError, KeyError, sqlite3.Error) as error:
+        st.session_state.task_update_error = str(error)
+        return False
+
+
+def _handle_chat_status_submit(project_id: int) -> None:
+    """Apply exact chat status commands before the app redraws its task controls."""
+    prompt = str(st.session_state.get(f"chat_input_{project_id}", "")).strip()
+    if not prompt:
+        return
+    ws = workspace()
+    snapshot = ws.snapshot(project_id)
+    requests = _requested_task_statuses(prompt, snapshot["tasks"])
+    if not requests:
+        return
+
+    ws.append_chat(project_id, "user", prompt)
+    if any(len(request[2]) != 1 for request in requests):
+        unresolved = next(request for request in requests if len(request[2]) != 1)
+        title, _, matches = unresolved
+        if not matches:
+            answer = (
+                f"I couldn’t find “{title}” in this project. Please check its name in Timeline & Focus. "
+                "I haven’t changed anything."
+            )
+        else:
+            milestone_titles = {str(m["id"]): m["title"] for m in snapshot["milestones"]}
+            places = ", ".join(
+                milestone_titles.get(str(task["milestone_id"]), "a milestone") for task in matches
+            )
+            answer = (
+                f"I found more than one task named “{title}” ({places}). Which one do you mean? "
+                "I haven’t changed anything."
+            )
+        ws.append_chat(project_id, "assistant", answer)
+        st.session_state[f"chat_status_handled_{project_id}"] = True
+        return
+
+    task_ids = [request[2][0]["id"] for request in requests]
+    if len(set(task_ids)) != len(task_ids):
+        ws.append_chat(
+            project_id,
+            "assistant",
+            "That request names the same task more than once. Nothing was changed.",
+        )
+        st.session_state[f"chat_status_handled_{project_id}"] = True
+        return
+    _, status, _ = requests[0]
+    saved_before = {task["id"]: task for task in snapshot["tasks"]}
+    changed_ids = [task_id for task_id in task_ids if saved_before[task_id]["status"] != status]
+    already_ids = [task_id for task_id in task_ids if task_id not in changed_ids]
+    if not changed_ids:
+        already_names = " and ".join(f"**{saved_before[item]['title']}**" for item in task_ids)
+        ws.append_chat(
+            project_id,
+            "assistant",
+            f"{already_names} {('are' if len(task_ids) > 1 else 'is')} already marked "
+            f"**{STATUS_LABELS[status]}**.",
+        )
+        st.session_state[f"chat_status_handled_{project_id}"] = True
+        return
+    earned_before = set(ws.companion(project_id).get("earned_tasks", []))
+    if not apply_task_statuses(project_id, changed_ids, status):
+        error = st.session_state.pop("task_update_error", "The task could not be updated.")
+        titles = " and ".join(f"**{saved_before[item]['title']}**" for item in changed_ids)
+        answer = f"I couldn’t update {titles}. {error} I haven’t changed anything."
+    else:
+        saved = {task["id"]: task for task in ws.snapshot(project_id)["tasks"]}
+        if any(saved[task_id]["status"] != status for task_id in changed_ids):
+            answer = "I couldn’t confirm the saved task updates. Please check Timeline & Focus."
+        elif status == "done":
+            answer = _completion_chat_reply(project_id, changed_ids, earned_before)
+        else:
+            titles = " and ".join(f"**{saved[task_id]['title']}**" for task_id in changed_ids)
+            answer = f"Updated — {titles} are now **{STATUS_LABELS[status]}**."
+        if already_ids:
+            already_names = " and ".join(f"**{saved[item]['title']}**" for item in already_ids)
+            answer += f" {already_names} {('were' if len(already_ids) > 1 else 'was')} already marked **{STATUS_LABELS[status]}**."
+    ws.append_chat(project_id, "assistant", answer)
+    st.session_state.pop(f"chat_error_{project_id}", None)
+    st.session_state[f"chat_status_handled_{project_id}"] = True
 
 
 def save_task_status(project_id, task_id):
@@ -2178,10 +2291,10 @@ def main():
         page_title="Pawgress · Project companion", page_icon=str(LOGO_PATH), layout="wide"
     )
     st.html(f"<style>{(ROOT / 'assets' / 'theme.css').read_text()}</style>")
-    st.session_state.setdefault("route", "home")
     try:
         ws = workspace()
         projects = ws.list_projects()
+        restore_location(projects, ws)
         # The pet artwork opens chat through a top-level link. Restore the selected
         # project and its section from that link so a fresh Streamlit session does
         # not fall back to the welcome page.
@@ -2195,6 +2308,7 @@ def main():
                 st.session_state.navigation = f"{pet_name}'s House"
                 st.session_state.route = "project"
         selected = sidebar(projects)
+        persist_location(selected)
         route = st.session_state.route
         if message := st.session_state.pop("notice", None):
             st.success(message)
