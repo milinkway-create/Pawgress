@@ -31,16 +31,57 @@ pyproject.toml          Pytest and Ruff configuration
 
 ## Installation and launch
 
-Use Python 3.11 or newer. From the repository root:
+### Prerequisites
+
+Install Python 3.11 or newer, Git, and [Ollama](https://ollama.com/). AI planning and chat require a running Ollama service and a downloaded model; the built-in example plan can be explored without a model call. The model download requires internet access and sufficient local storage and memory.
+
+Clone the repository (GitHub access is required if the repository is private):
 
 ```bash
+git clone https://github.com/milinkway-create/Pawgress.git
+cd Pawgress
+```
+
+Create and activate a virtual environment:
+
+```bash
+# macOS / Linux
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+```powershell
+# Windows PowerShell
 python -m venv .venv
-source .venv/bin/activate       # Windows: .venv\Scripts\activate
-python -m pip install -r requirements-dev.txt
+.venv\Scripts\Activate.ps1
+```
+
+Install the application dependencies:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+Install Ollama, start its service, and download the default model:
+
+```bash
+ollama pull qwen3:4b
+ollama list
+```
+
+Keep Ollama running. Start Pawgress from the repository root:
+
+```bash
 streamlit run app.py
 ```
 
-Pawgress uses a local Ollama model for AI planning and chat. Install and start Ollama, then choose the model and connection in Workspace preferences. The project can also be explored with the built-in example plan without a model call. The application creates its SQLite database at `data/local/pawgress.sqlite3`; keep that file backed up if you need to preserve local projects. It is intentionally excluded from Git.
+Open the local URL printed by Streamlit (usually http://localhost:8501). In Workspace preferences, check the Ollama connection and model selection. If the connection fails, confirm Ollama is running and `ollama list` includes `qwen3:4b`. The first model load can take time.
+
+The application stores projects in `data/local/pawgress.sqlite3`, which is excluded from Git. Back up that file separately to preserve saved projects.
+
+### Example use
+
+Create a project named “Portfolio website”, describe the goal as building a portfolio, select a start date and deadline, and choose a pet. Generate a plan, review its milestones and tasks, and explicitly save it. In Timeline & Focus, select a task and record a session; update its status when appropriate. Ask the project assistant about the next task and check its response against the saved project. Generated plans and answers can contain errors, so review them.
 
 ## Application workflow
 
