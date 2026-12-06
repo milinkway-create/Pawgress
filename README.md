@@ -83,6 +83,10 @@ The application stores projects in `data/local/pawgress.sqlite3`, which is exclu
 
 Create a project named “Portfolio website”, describe the goal as building a portfolio, select a start date and deadline, and choose a pet. Generate a plan, review its milestones and tasks, and explicitly save it. In Timeline & Focus, select a task and record a session; update its status when appropriate. Ask the project assistant about the next task and check its response against the saved project. Generated plans and answers can contain errors, so review them.
 
+## Detailed user guide
+
+See the [Pawgress user guide](Detailed%20instruction/Pawgress_User_Guide.Rmd) for step-by-step instructions for every major feature and a place for the workflow video.
+
 ## Application workflow
 
 1. **Welcome / Project Selection:** follow the always-visible getting-started announcement beside the dog and cat artwork, then create a project or open an active or archived project from compact, color-highlighted cards.
