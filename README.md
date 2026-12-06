@@ -85,7 +85,7 @@ Create a project named “Portfolio website”, describe the goal as building a 
 
 ## Detailed user guide
 
-See the [Pawgress user guide](Detailed%20instruction/Pawgress_User_Guide.Rmd) for step-by-step instructions for every major feature and a place for the workflow video.
+See the [Pawgress user guide](Detailed%20instruction/Pawgress_User_Guide.md) for step-by-step instructions for every major feature and a place for the workflow video.
 
 ## Application workflow
 
