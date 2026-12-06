@@ -1,10 +1,4 @@
----
-title: "Pawgress: Detailed User Guide"
-output:
-  html_document:
-    toc: true
-    toc_depth: 2
----
+# Pawgress: Detailed User Guide
 
 # Welcome to Pawgress
 
