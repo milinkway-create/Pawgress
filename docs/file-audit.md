@@ -1,5 +1,7 @@
 # File-by-file cleanup review
 
+> Historical cleanup record: paths have been updated where possible, but descriptions and test counts reflect earlier revisions. See the [README](../README.md) and [detailed explanation](../DETAILED_EXPLANATION.md) for the current structure.
+
 Reviewed the repository source, configuration, documentation, synthetic fixtures and measured evidence. Python was parsed/linted/formatted; JSON/TOML parsed; optional CLI demonstrations exercised; all 12 runtime WebP assets decoded. Original PNG sources are retained with their provenance and were not regenerated.
 
 ## Consolidation decisions
@@ -44,7 +46,7 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [.streamlit/config.toml](../.streamlit/config.toml) | App theme and telemetry preference; TOML parsed. |
 | [CHANGELOG.md](../CHANGELOG.md) | Current cleanup and earlier revision history; prior limitations labelled by revision. |
 | [README.md](../README.md) | Short entry point and links; setup details live in one guide. |
-| [agent.py](../agent.py) | Single production read-only agent; moved from standalone demo directory. |
+| [agent.py](../pawgress/agent.py) | Single production read-only agent; moved from standalone demo directory. |
 | [app.py](../app.py) | UI rendering/navigation only; real planner, workspace and agent calls traced. |
 | [assets/README.md](../assets/README.md) | Artwork roles/provenance; explains intentional source/runtime format pairs. |
 | [assets/asset-prompts.json](../assets/asset-prompts.json) | Generated-art provenance and source-file manifest; JSON/paths checked. |
@@ -52,10 +54,10 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [data/fixtures/invalid_dates_plan.json](../data/fixtures/invalid_dates_plan.json) | Invalid synthetic date hierarchy for rejection tests. |
 | [data/fixtures/on_track_plan.json](../data/fixtures/on_track_plan.json) | Valid synthetic plan for deterministic planner tests. |
 | [data/fixtures/schedules.json](../data/fixtures/schedules.json) | Synthetic agent snapshots using the same canonical task states as SQLite. |
-| [db.py](../db.py) | Authoritative SQLite rows and composable transactions; uses shared validation/types. |
+| [db.py](../pawgress/db.py) | Authoritative SQLite rows and composable transactions; uses shared validation/types. |
 | [docs/file-audit.md](file-audit.md) | This file-by-file review and retained-file rationale. |
 | [docs/integration.md](integration.md) | Current module links, status/plan contracts and transaction ownership. |
-| [docs/setup.md](setup.md) | Single install/configuration/troubleshooting guide, with canonical commands. |
+| [README setup](../README.md#installation-and-launch) | Current installation and launch instructions. |
 | [docs/verification.md](verification.md) | Index of current versus historical verification evidence. |
 | [docs/week9-demo.md](week9-demo.md) | Rubric mapping, presentation flow, technical rationale and limitations. |
 | [evaluation/REPORT.md](../evaluation/REPORT.md) | Measured results, sample sizes, qualitative failures and reproduction. |
@@ -74,14 +76,14 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [evaluation/results/week9-live-results.json](../evaluation/results/week9-live-results.json) | Historical synthetic measured evidence; preserved without editing the recorded outputs. |
 | [evaluation/results/week9-rule-results.json](../evaluation/results/week9-rule-results.json) | Historical synthetic measured evidence; preserved without editing the recorded outputs. |
 | [evaluation/run.py](../evaluation/run.py) | One entry point for rule/baseline/model/agent/SQLite evaluation. |
-| [model_client.py](../model_client.py) | One HTTP transport/error contract, used by planning, chat, connection checks and evaluation. |
-| [planner.py](../planner.py) | Readable output schema and planning customization over the common transport. |
-| [public_reply.py](../public_reply.py) | Final-answer envelope validation and shared reasoning/history display filter. |
-| [progress.py](../progress.py) | One date/task progress policy; shared types/date validation. |
+| [model_client.py](../pawgress/model_client.py) | One HTTP transport/error contract, used by planning, chat, connection checks and evaluation. |
+| [planner.py](../pawgress/planner.py) | Readable output schema and planning customization over the common transport. |
+| [public_reply.py](../pawgress/public_reply.py) | Final-answer envelope validation and shared reasoning/history display filter. |
+| [progress.py](../pawgress/progress.py) | One date/task progress policy; shared types/date validation. |
 | [pyproject.toml](../pyproject.toml) | Small pytest/Ruff configuration; one source for tooling rules. |
 | [requirements-dev.txt](../requirements-dev.txt) | Reuses runtime requirements; adds pytest and Ruff only. |
 | [requirements.txt](../requirements.txt) | Only application dependencies; separate Ollama Python SDK removed. |
-| [schemas.py](../schemas.py) | Record/status types used by the runtime; unused parallel assessment type removed. |
+| [schemas.py](../pawgress/schemas.py) | Record/status types used by the runtime; unused parallel assessment type removed. |
 | [scripts/agent_demo.py](../scripts/agent_demo.py) | Optional terminal fixture demonstration; imports the production agent. |
 | [scripts/demo_minyun_storage.py](../scripts/demo_minyun_storage.py) | Optional dedicated SQLite/CSV showcase; does not touch the normal app database. |
 | [scripts/start.sh](../scripts/start.sh) | Only app launcher; checks runtime dependencies and starts Streamlit. |
@@ -98,8 +100,8 @@ The current adaptive-planning smoke accepted 1/3 small-model plans and exposed r
 | [tests/test_planner.py](../tests/test_planner.py) | Plan schema/date/estimate/preflight and rule-evaluation contracts. |
 | [tests/test_reliability.py](../tests/test_reliability.py) | Injected write failures and invalid settings cannot leave partial records. |
 | [tests/test_ui_backend.py](../tests/test_ui_backend.py) | Real SQLite lifecycle, rewards, focus, persistence and concurrency. |
-| [ui_backend.py](../ui_backend.py) | Workspace orchestration and persistent UI metadata; input/settings validation. |
-| [validation.py](../validation.py) | One implementation for plan structure, calendar dates, text and UTC timestamps. |
+| [ui_backend.py](../pawgress/ui_backend.py) | Workspace orchestration and persistent UI metadata; input/settings validation. |
+| [validation.py](../pawgress/validation.py) | One implementation for plan structure, calendar dates, text and UTC timestamps. |
 
 ## Artwork pairs
 
